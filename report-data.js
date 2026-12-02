@@ -94,9 +94,15 @@ function periodAmount(timeline, key, period) {
 
 export function periodProgress(timeline, date) {
   const period = reportPeriod(date)
-  const recorded = timeline.some(row => reportPeriod(row.date) === period && row.vivo.hasAmount)
+  const rows = timeline.filter(row => reportPeriod(row.date) === period)
+  const hasVivoAmount = rows.some(row => row.vivo.hasAmount)
   const done = periodAmount(timeline, 'vivo', period)
-  return { period, done: done ?? (recorded ? null : 0), recorded: done != null }
+  const hasSalesData = rows.some(row => Object.keys(row.values).length > 0)
+  return {
+    period,
+    done: done ?? (hasVivoAmount ? null : 0),
+    recorded: done != null || (!hasVivoAmount && hasSalesData),
+  }
 }
 
 export function reportSales(records, id, month, period) {
