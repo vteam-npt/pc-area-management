@@ -28,11 +28,13 @@
 .report-target dd { margin: 0; font-weight: 700 }
 .report-brand { margin: 15px 0 0 }
 .report-brand legend { margin-bottom: 7px; padding: 0; font-weight: 700; font-size: 15px }
-.report-series { container-type: inline-size; margin-top: 13px; padding-top: 9px; border-top: 1px solid var(--line) }
-.report-series h2 { margin: 0; font-size: 15px }
+.report-counts { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line) }
+.report-counts h2 { margin: 0 0 6px; font-size: 15px }
 .series-brand { margin: 8px 0 0; padding: 0; border: 0; min-width: 0 }
-.series-brand legend { padding: 0; color: var(--muted); font-size: 12px }
-.series-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; max-width: 428px }
+.series-brand legend { margin-bottom: 3px; padding: 0; color: var(--muted); font-size: 12px }
+.quantity-list .quantity-field { grid-template-columns: minmax(0,1fr) 98px; align-items: center; gap: 9px; padding: 4px 0; border-bottom: 1px solid var(--line) }
+.quantity-list .quantity-field:last-child { border-bottom: 0 }
+.quantity-list label { overflow-wrap: anywhere }
 .quantity-field { display: grid; gap: 3px; min-width: 0 }
 .quantity-field label { font-size: 12px }
 .quantity-stepper { display: grid; grid-template-columns: 26px minmax(0,1fr) 26px; min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--inset) }
@@ -44,13 +46,10 @@
 .report-brand .quantity-field label { color: var(--muted); font-size: 13px }
 .report-brand .quantity-stepper { grid-template-columns: 38px minmax(0,1fr) 38px; min-height: 42px }
 .report-brand input[readonly] { background: var(--inset); color: var(--muted); font-variant-numeric: tabular-nums }
-@container (max-width: 309px) { .series-grid { grid-template-columns: repeat(2,minmax(0,1fr)) } }
 .brand-calculated { display: grid; gap: 5px; grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px }
 .brand-calculated div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px }
 .brand-calculated dd { margin: 0; color: var(--ink); font-weight: 700 }
-.report-extra { margin-top: 13px; border-top: 1px solid var(--line); padding-top: 4px }
-.report-extra summary,.dashboard-values summary { padding: 8px 0; cursor: pointer; font-weight: 700 }
-.report-extra > .form-grid { margin-top: 5px }
+.dashboard-values summary { padding: 8px 0; cursor: pointer; font-weight: 700 }
 .report-preview,.report-history-row pre {
   margin: 0; padding: 12px; background: var(--inset); border: 1px solid var(--line);
   border-radius: 8px; color: var(--ink); font: 13px/1.65 'Consolas', 'Area Thai', monospace; overflow-wrap: anywhere; white-space: pre-wrap;

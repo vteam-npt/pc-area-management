@@ -85,7 +85,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         '</dl></fieldset>'
     }
     function seriesFields(brand) {
-      return '<fieldset class="series-brand" aria-label="ซีรีส์ ' + brand.label + '"><legend>' + brand.label + '</legend><div class="series-grid">' +
+      return '<fieldset class="series-brand" aria-label="ซีรีส์ ' + brand.label + '"><legend>' + brand.label + '</legend><div class="quantity-list">' +
         brand.series.map((label, index) => quantityField(seriesKey(brand, index), label, brand.label + ' ' + label)).join('') + '</div></fieldset>'
     }
     panel.innerHTML = '<div class="report-toolbar">' +
@@ -99,20 +99,15 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         (target == null ? 'ยังไม่ได้ตั้งเป้า' : money.format(target)) + '</dd></dl>' +
         '<p class="report-period-note empty" hidden>เพิ่มยอดสะสมถึงวันที่ 15 ในรายงานวันที่ 15 หรือ 16 เพื่อคำนวณยอด H2</p>' +
         brands.map(brandFields).join('') +
-        '<section class="report-series" aria-labelledby="report-series-title"><h2 id="report-series-title">จำนวนเครื่องตามซีรีส์วันนี้</h2>' +
+        '<section class="report-counts" aria-labelledby="report-series-title"><h2 id="report-series-title">จำนวนเครื่องตามซีรีส์วันนี้</h2>' +
         brands.map(seriesFields).join('') + '</section>' +
-        '<details class="report-extra"><summary>จำนวนเครื่องตามรุ่นวันนี้</summary><div class="form-grid">' +
-        models.map((label, index) => field(label, input(modelKey(index)))).join('') + '</div></details>' +
+        '<section class="report-counts" aria-labelledby="report-models-title"><h2 id="report-models-title">จำนวนเครื่องตามรุ่นวันนี้</h2>' +
+        '<div class="quantity-list">' + models.map((label, index) => quantityField(modelKey(index), label, label)).join('') + '</div></section>' +
         '<div class="form-actions"><button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
         '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
         '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
         '<pre class="report-preview" tabindex="0"></pre></div></div>' :
         '<p class="empty">ลงทะเบียนพนักงานในเมนูพนักงานก่อนสร้างรายงาน</p>')
-    if (existing || formValues) {
-      panel.querySelectorAll('.report-extra').forEach(section => {
-        section.open = [...section.querySelectorAll('input')].some(input => Number(input.value) > 0)
-      })
-    }
     refreshPreview()
   }
 
@@ -240,10 +235,6 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       submit.disabled = false
     }
   })
-  panel.addEventListener('invalid', event => {
-    const detail = event.target.closest('details')
-    if (detail) detail.open = true
-  }, true)
   history.addEventListener('change', event => {
     const checkbox = event.target.closest('input[type=checkbox]')
     if (!checkbox) return
