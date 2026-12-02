@@ -1,7 +1,7 @@
 import {
   bangkokToday, brands, dailyBenchmark, dayKey, modelKey, models, personReportLabel,
   reportDayBalances, reportPeriod, reportText, seriesKey, shortReportDate,
-} from './report-data.js'
+} from './report-data.js?v=20261203-2'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
