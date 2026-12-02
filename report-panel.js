@@ -50,7 +50,23 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
   function show(formValues) {
     const workspace = getWorkspace()
     if (!activePerson()) selection.id = workspace.people[0]?.id ?? ''
+    panel.innerHTML = '<div class="report-toolbar">' +
+      (activePerson() ? field('พนักงาน', '<select id="report-person">' + options(
+        workspace.people.map(item => [item.id, personReportLabel(item)]), selection.id,
+      ) + '</select>') : '') +
+      field('วันที่', '<input type="date" id="report-date" required value="' + escaped(selection.date) + '">') +
+      '<button class="secondary" type="button" data-history>ประวัติรายงาน</button></div>' +
+      '<div class="report-content"></div>'
+    renderEntry(formValues)
+  }
+
+  function renderEntry(formValues) {
     const person = activePerson()
+    const content = panel.querySelector('.report-content')
+    if (!person) {
+      content.innerHTML = '<p class="empty">ลงทะเบียนพนักงานในเมนูพนักงานก่อนสร้างรายงาน</p>'
+      return
+    }
     const key = dayKey(selection.id, selection.date)
     const existing = records()[key]
     const target = selectedTarget()
@@ -88,13 +104,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       return '<fieldset class="series-brand" aria-label="ซีรีส์ ' + brand.label + '"><legend>' + brand.label + '</legend><div class="quantity-list">' +
         brand.series.map((label, index) => quantityField(seriesKey(brand, index), label, brand.label + ' ' + label)).join('') + '</div></fieldset>'
     }
-    panel.innerHTML = '<div class="report-toolbar">' +
-      (person ? field('พนักงาน', '<select id="report-person">' + options(
-        workspace.people.map(item => [item.id, personReportLabel(item)]), selection.id,
-      ) + '</select>') : '') +
-      field('วันที่', '<input type="date" id="report-date" required value="' + escaped(selection.date) + '">') +
-      '<button class="secondary" type="button" data-history>ประวัติรายงาน</button></div>' +
-      (person ? '<div class="report-layout"><form class="report-entry">' +
+    content.innerHTML = '<div class="report-layout"><form class="report-entry">' +
         '<dl class="report-target"><dt>เป้า ' + period + ' (บาท)</dt><dd>' +
         (target == null ? 'ยังไม่ได้ตั้งเป้า' : money.format(target)) + '</dd></dl>' +
         '<p class="report-period-note empty" hidden>เพิ่มยอดสะสมถึงวันที่ 15 ในรายงานวันที่ 15 หรือ 16 เพื่อคำนวณยอด H2</p>' +
@@ -106,8 +116,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         '<div class="form-actions"><button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
         '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
         '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
-        '<pre class="report-preview" tabindex="0"></pre></div></div>' :
-        '<p class="empty">ลงทะเบียนพนักงานในเมนูพนักงานก่อนสร้างรายงาน</p>')
+        '<pre class="report-preview" tabindex="0"></pre></div></div>'
     refreshPreview()
   }
 
@@ -144,12 +153,17 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     if (writing || !checked.size) return
     const keys = new Set(checked)
     if (!confirm('ลบรายงานที่เลือก ' + keys.size + ' รายการหรือไม่?')) return
+    const removesOpenReport = keys.has(dayKey(selection.id, selection.date))
     const form = panel.querySelector('form')
-    const formValues = form && !keys.has(dayKey(selection.id, selection.date)) ? new FormData(form) : undefined
+    const formValues = form && !removesOpenReport ? new FormData(form) : undefined
     writing = true
     button.disabled = true
     try {
       await remove(keys)
+      if (removesOpenReport) {
+        const latest = historyEntries().find(([, entry]) => entry.id === selection.id)?.[1]
+        selection.date = latest?.date ?? selection.date
+      }
       show(formValues)
       renderHistory('ลบรายงานแล้ว ' + keys.size + ' รายการ')
       history.querySelector('.close').focus()
@@ -186,16 +200,24 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     }
   }
 
-  panel.addEventListener('change', event => {
-    const input = event.target
-    if (input.id === 'report-person') selection.id = input.value
-    else if (input.id === 'report-date' && input.value && input.validity.valid) selection.date = input.value
-    else return
+  function updateReportDate(input) {
+    if (input.id !== 'report-date' || !input.value || !input.validity.valid || input.value === selection.date) return
+    selection.date = input.value
+    renderEntry()
+  }
+
+  panel.addEventListener('change', ({ target }) => {
+    if (target.id !== 'report-person') {
+      updateReportDate(target)
+      return
+    }
+    selection.id = target.value
     show()
-    panel.querySelector('#' + input.id)?.focus()
+    panel.querySelector('#report-person')?.focus()
   })
-  panel.addEventListener('input', event => {
-    if (event.target.form) refreshPreview()
+  panel.addEventListener('input', ({ target }) => {
+    if (target.form) refreshPreview()
+    else updateReportDate(target)
   })
   panel.addEventListener('click', event => {
     const stepper = event.target.closest('[data-quantity-step]')

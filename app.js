@@ -2,7 +2,7 @@ import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261203-2'
-import { createReportPanel } from './report-panel.js?v=20261203-2'
+import { createReportPanel } from './report-panel.js?v=20261203-3'
 import { createPerformanceDashboard } from './performance-dashboard.js?v=20261203-2'
 
 const $ = selector => document.querySelector(selector)
