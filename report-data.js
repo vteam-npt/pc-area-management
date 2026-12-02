@@ -1,0 +1,153 @@
+export const brands = [
+  { key: 'vivo', label: 'vivo', units: 'vivoUnits', amount: 'vivoAmount', monthAmount: 'vivoMonthAmount', priorAmount: 'vivoPriorAmount', series: ['V', 'Y', 'X', 'iQOO'] },
+  { key: 'oppo', label: 'OPPO', units: 'oppoUnits', amount: 'oppoAmount', monthAmount: 'oppoMonthAmount', priorAmount: 'oppoPriorAmount', series: ['Reno', 'A', 'X'] },
+]
+
+export const models = [
+  'V80lite 6+128', 'V80lite 6+256', 'Reno16F', 'Reno16 g',
+  'Reno16Pro', 'Find x10', 'Find x10 pro (512)', 'Find X10 Pro max (512)',
+]
+
+export const seriesKey = (brand, index) => brand.key + '-series-' + index
+export const modelKey = index => 'model-' + index
+export const dayKey = (id, date) => JSON.stringify([id, date])
+const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const baht = number => Math.round(number * 100) / 100
+const signed = number => number == null ? '—' : (number > 0 ? '+' : '') + money.format(number)
+const count = (day, key) => day.values[key] ?? 0
+const dayNumber = date => Number(date.slice(-2))
+
+export const reportPeriod = date => dayNumber(date) <= 15 ? 'H1' : 'H2'
+
+export function remainingPeriodDays(date) {
+  const day = dayNumber(date)
+  if (day <= 15) return 15 - day
+  const [year, month] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, month, 0)).getUTCDate() - day
+}
+
+export const elapsedPeriodDays = date => dayNumber(date) - (reportPeriod(date) === 'H2' ? 15 : 0)
+
+export function bangkokToday() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format()
+}
+
+export function shortReportDate(date) {
+  const [year, month, day] = date.split('-')
+  return Number(day) + '/' + Number(month) + '/' + year
+}
+
+export function personReportLabel(person) {
+  const store = (person.store ?? '').trim()
+  const code = (person.code ?? '').trim()
+  const shop = store.split(/\s+/).at(-1) === code ? store : [store, code].filter(Boolean).join(' ')
+  return [shop, person.nickname || person.name].filter(Boolean).join(' | ')
+}
+
+function employeeMonth(records, id, month) {
+  return Object.values(records).filter(record => record.id === id && record.date.slice(0, 7) === month)
+}
+
+function brandBalance(state, brand, row, day) {
+  const monthAmount = row.values[brand.monthAmount]
+  const opening = day === 1 ? 0 : state.lastDay === day - 1 ? state.total : row.values[brand.priorAmount] ?? null
+  const daily = monthAmount == null ? row.values[brand.amount] ?? null :
+    opening == null ? null : baht(monthAmount - opening)
+  const hasAmount = monthAmount != null || daily != null
+  if (hasAmount) {
+    state.total = monthAmount ?? baht((state.total ?? 0) + daily)
+    state.lastDay = day
+  }
+  state.unitsTotal += count(row, brand.units)
+  return { opening, daily, total: state.total, unitsTotal: state.unitsTotal, hasAmount }
+}
+
+export function salesBalances(rows) {
+  const balances = brands.map(brand => [brand, { total: null, lastDay: 0, unitsTotal: 0 }])
+  return [...rows].sort((a, b) => a.date.localeCompare(b.date)).map(row => {
+    const day = dayNumber(row.date)
+    return { ...row, ...Object.fromEntries(balances.map(([brand, state]) => [brand.key, brandBalance(state, brand, row, day)])) }
+  })
+}
+
+export function reportDayBalances(records, input) {
+  const earlier = employeeMonth(records, input.id, input.date.slice(0, 7)).filter(record => record.date < input.date)
+  const timeline = salesBalances([...earlier, input])
+  return { ...timeline.at(-1), progress: periodProgress(timeline, input.date) }
+}
+
+function halfBoundary(timeline, key) {
+  return timeline.find(row => row.date.endsWith('-15') && row[key].hasAmount)?.[key].total ??
+    timeline.find(row => row.date.endsWith('-16'))?.[key].opening
+}
+
+function sum(records, key) {
+  return records.reduce((total, record) => total + count(record, key), 0)
+}
+
+function periodAmount(timeline, key, period) {
+  if (period === 'Monthly') return timeline.at(-1)?.[key].total
+  const boundary = halfBoundary(timeline, key)
+  if (period === 'H1') return boundary ?? timeline.findLast(row => reportPeriod(row.date) === 'H1')?.[key].total
+  const entries = timeline.filter(row => reportPeriod(row.date) === 'H2' && row[key].hasAmount)
+  if (!entries.length) return undefined
+  if (boundary != null) return baht(entries.at(-1)[key].total - boundary)
+  const brand = brands.find(item => item.key === key)
+  if (entries.some(row => row.values[brand.monthAmount] != null)) return undefined
+  return baht(entries.reduce((total, row) => total + row[key].daily, 0))
+}
+
+export function periodProgress(timeline, date) {
+  const period = reportPeriod(date)
+  const recorded = timeline.some(row => reportPeriod(row.date) === period && row.vivo.hasAmount)
+  const done = periodAmount(timeline, 'vivo', period)
+  return { period, done: done ?? (recorded ? null : 0), recorded: done != null }
+}
+
+export function reportSales(records, id, month, period) {
+  const timeline = salesBalances(employeeMonth(records, id, month))
+  const entries = timeline.filter(record => period === 'Monthly' || reportPeriod(record.date) === period)
+  const figures = Object.fromEntries(brands.flatMap(({ key, amount, units }) => [
+    [amount, periodAmount(timeline, key, period)], [units, entries.length ? sum(entries, units) : undefined],
+  ]))
+  return entries.length || Object.values(figures).some(value => value != null) ? figures : null
+}
+
+export function dailyBenchmark(target) {
+  return target == null ? null : baht(target / 15)
+}
+
+export function reportText(records, input) {
+  const earlier = employeeMonth(records, input.id, input.date.slice(0, 7))
+    .filter(record => record.date < input.date)
+  const month = salesBalances([...earlier, input])
+  const today = month.at(-1).vivo
+  const { done } = periodProgress(month, input.date)
+  const average = dailyBenchmark(input.target)
+  const dailyDifference = average == null || today.daily == null ? null : baht(today.daily - average)
+  const targetDifference = input.target == null || done == null ? null : baht(done - input.target)
+
+  const outputs = [
+    'Target : ' + (input.target == null ? '—' : money.format(input.target)),
+    'Avg/D : ' + (average == null ? '—' : money.format(average)),
+    'Done : ' + (done == null ? '—' : money.format(done)),
+    'Daily Diff : ' + signed(dailyDifference),
+    'Target Diff : ' + signed(targetDifference),
+    ...brands.map(({ key, label, units }) => {
+      const { unitsTotal, total } = month.at(-1)[key]
+      return label + ' : ' + count(input, units) + '/' + unitsTotal + '/' + money.format(total ?? 0)
+    }),
+    ...brands.map(brand => brand.series.join('/') + ' : ' +
+      brand.series.map((_, index) => sum(month, seriesKey(brand, index))).join('/'),
+    ),
+    ...models.map((label, index) => {
+      const key = modelKey(index)
+      return label + ' = ' + count(input, key) + '/' + sum(month, key)
+    }),
+  ]
+  return [shortReportDate(input.date), '', input.label,
+    ...outputs.map((line, index) => (index + 1) + '.' + line),
+  ].join('\n')
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d101b">
+  <title>vivo · จัดการพื้นที่ PC</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./report.css">
+</head>
+<body>
+  <header class="bar">
+    <button type="button" class="menu-toggle" id="open-menu" aria-label="เปิดเมนู" aria-controls="mobile-menu" aria-expanded="false" aria-describedby="mobile-alert-count"><span class="menu-glyph" aria-hidden="true"></span><span id="mobile-alert-count" class="nav-count" hidden></span></button>
+    <a class="brand" href="./index.html" aria-label="vivo พื้นที่ PC"><img src="./vivo-logo.webp" width="72" height="28" alt=""></a>
+    <span class="brand-label">พื้นที่ PC</span>
+  </header>
+  <aside class="sidebar" aria-label="แถบด้านข้าง">
+    <nav id="side-nav" aria-label="เมนูหลัก">
+      <div class="nav-group">
+        <button data-view="map" aria-current="page">แผนที่</button>
+        <button data-view="dashboard" aria-label="แดชบอร์ด" aria-describedby="dashboard-count">แดชบอร์ด <span id="dashboard-count" class="nav-count" hidden></span></button>
+      </div>
+      <div class="nav-group">
+        <button data-view="staff">พนักงาน</button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-heading" id="sales-menu-title">ยอดขาย</p>
+        <div class="nav-children" role="group" aria-labelledby="sales-menu-title">
+          <button data-view="sales" data-sales-mode="person">รายพนักงาน</button>
+          <button data-view="sales" data-sales-mode="target">เป้ารายพนักงาน</button>
+        </div>
+      </div>
+      <div class="nav-group">
+        <button data-view="reports"><span class="sum-icon" aria-hidden="true">Σ</span> Excel</button>
+      </div>
+    </nav>
+  </aside>
+  <main>
+    <div class="title-row">
+      <div><h1 tabindex="-1">พื้นที่ดูแล</h1><p class="summary"></p></div>
+    </div>
+    <div class="workspace">
+      <section class="map-view" aria-label="แผนที่พื้นที่ดูแล">
+      <div class="map-panel">
+        <div class="map-tools">
+          <strong>แผนที่เขต</strong>
+          <button id="overview" class="overview">ภาพรวม</button>
+        </div>
+        <svg class="atlas" viewBox="0 0 960 660" role="group" aria-label="บ้านโป่ง ราชบุรี และแม่กลอง">
+          <defs>
+            <pattern id="paper-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+              <path d="M 36 0 H 0 V 36" fill="none" stroke="#778bca" stroke-opacity=".13" stroke-width="1"></path>
+            </pattern>
+            <linearGradient id="land" x1="0%" x2="35%" y1="0%" y2="100%">
+              <stop stop-color="#272e46"></stop><stop offset="1" stop-color="#181f35"></stop>
+            </linearGradient>
+          </defs>
+          <rect width="960" height="660" fill="url(#paper-grid)"></rect>
+          <g class="camera"><g class="context"></g><g class="districts"></g><g class="pins"></g></g>
+        </svg>
+        <div class="map-people" aria-label="พนักงานในพื้นที่" hidden></div>
+        <div class="map-footer">
+          <span class="compass" aria-label="ทิศเหนือ"><b>N</b> ↑</span>
+        </div>
+      </div>
+      <nav class="area-list" aria-label="เลือกพื้นที่"></nav>
+      </section>
+      <section class="roster" aria-labelledby="roster-title" hidden>
+        <div class="roster-head">
+          <div><h2 id="roster-title">พนักงาน</h2><p id="roster-scope">ทุกพื้นที่</p></div>
+          <div class="roster-actions"><span id="staff-count" class="count"></span><button type="button" class="text-button" id="register-person">ลงทะเบียนพนักงาน</button></div>
+        </div>
+        <label class="search"><span aria-hidden="true">⌕</span><input type="search" placeholder="ค้นหาชื่อ รหัส หรือร้าน" aria-label="ค้นหาชื่อ รหัส หรือร้าน"></label>
+        <div class="staff-list"></div>
+      </section>
+      <section class="sales-panel" hidden></section>
+      <section class="report-panel" aria-label="สรุปรายวัน" hidden></section>
+      <section class="dashboard-panel" aria-label="ภาพรวมผลการขาย" hidden></section>
+    </div>
+  </main>
+  <div class="savebar" hidden>
+    <span>มีการแก้ไข</span>
+    <button class="secondary" id="cancel">ยกเลิก</button>
+    <button class="primary" id="save">บันทึก</button>
+  </div>
+  <p role="status" class="notice" hidden></p>
+  <dialog id="mobile-menu" aria-labelledby="mobile-menu-title">
+    <div class="drawer-content">
+      <div class="drawer-header">
+        <h2 id="mobile-menu-title">เมนู</h2>
+        <button type="button" class="close" aria-label="ปิดเมนู" autofocus>×</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="person"></dialog>
+  <dialog id="report-history" aria-labelledby="report-history-title"></dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

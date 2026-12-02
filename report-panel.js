@@ -1,0 +1,276 @@
+import {
+  bangkokToday, brands, dailyBenchmark, dayKey, modelKey, models, personReportLabel,
+  reportDayBalances, reportPeriod, reportText, seriesKey, shortReportDate,
+} from './report-data.js'
+
+const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+
+export function createReportPanel({ panel, history, getWorkspace, getTarget, commit, remove, notify, escaped, field, options }) {
+  const selection = { id: '', date: bangkokToday() }
+  const checked = new Set()
+  let writing = false
+
+  const activePerson = () => getWorkspace().people.find(person => person.id === selection.id)
+  const records = () => getWorkspace().dailyReports
+  const selectedTarget = () => getTarget(selection.id, selection.date.slice(0, 7), reportPeriod(selection.date))
+
+  function draftRecord() {
+    const form = panel.querySelector('form')
+    if (!form) return null
+    const values = {}
+    for (const input of form.querySelectorAll('[data-daily]')) {
+      if (input.value !== '' && input.validity.valid) values[input.name] = input.valueAsNumber
+    }
+    for (const brand of brands) {
+      if (values[brand.monthAmount] == null) delete values[brand.priorAmount]
+    }
+    return {
+      ...selection, label: personReportLabel(activePerson()), values,
+      target: selectedTarget(), targetPeriod: reportPeriod(selection.date),
+    }
+  }
+
+  function refreshPreview() {
+    const record = draftRecord()
+    if (!record) return
+    const balances = reportDayBalances(records(), record)
+    const format = value => value == null ? '—' : money.format(value) + ' บาท'
+    for (const brand of brands) {
+      const { daily, unitsTotal } = balances[brand.key]
+      panel.querySelector('#' + brand.key + '-month-units').value = money.format(unitsTotal)
+      panel.querySelector('#' + brand.key + '-today').textContent = daily == null
+        ? (record.values[brand.monthAmount] == null ? '—' : 'รอยอดสะสมถึงเมื่อวาน')
+        : format(daily)
+    }
+    panel.querySelector('#vivo-pace-today').textContent = format(dailyBenchmark(record.target))
+    panel.querySelector('.report-period-note').hidden = record.targetPeriod !== 'H2' || balances.progress.done != null
+    panel.querySelector('.report-preview').textContent = reportText(records(), record)
+  }
+
+  function show(formValues) {
+    const workspace = getWorkspace()
+    if (!activePerson()) selection.id = workspace.people[0]?.id ?? ''
+    const person = activePerson()
+    const key = dayKey(selection.id, selection.date)
+    const existing = records()[key]
+    const target = selectedTarget()
+    const period = reportPeriod(selection.date)
+    const openings = reportDayBalances(records(), { ...selection, values: {} })
+    const savedBalances = existing ? reportDayBalances(records(), existing) : null
+    const input = (name, step = '1', value = existing?.values[name], inputId = '') => {
+      return '<input type="number" min="0" max="999999999" name="' + name + '" step="' + step +
+        '" value="' + escaped(formValues?.get(name) ?? value) + '" inputmode="' + (step === '1' ? 'numeric' : 'decimal') +
+        '"' + (inputId ? ' id="' + inputId + '" placeholder="0"' : '') + ' data-daily>'
+    }
+    function quantityField(name, label, buttonLabel) {
+      const id = 'report-' + name
+      return '<div class="quantity-field"><label for="' + id + '">' + escaped(label) + '</label><div class="quantity-stepper">' +
+        '<button type="button" data-quantity-step="-1" aria-label="ลด ' + escaped(buttonLabel) + '">−</button>' +
+        input(name, '1', existing?.values[name], id) +
+        '<button type="button" data-quantity-step="1" aria-label="เพิ่ม ' + escaped(buttonLabel) + '">+</button></div></div>'
+    }
+    function brandFields(brand) {
+      const { key, label, units, amount, monthAmount, priorAmount } = brand
+      const savedDaily = existing?.values[amount]
+      const savedBalance = savedDaily == null ? null : savedBalances[key].total
+      const legacyOpening = savedBalance == null ? undefined : Math.round((savedBalance - savedDaily) * 100) / 100
+      return '<fieldset class="report-brand form-grid"><legend>' + label + ' วันนี้</legend>' +
+        quantityField(units, 'จำนวนเครื่องวันนี้', 'จำนวนเครื่อง ' + label) +
+        field('จำนวนเครื่องสะสมเดือนนี้', '<input type="text" readonly id="' + key + '-month-units">') +
+        field('ยอดเงินสะสมเดือนนี้ (บาท)', input(monthAmount, '.01', existing?.values[monthAmount] ?? savedBalance), true) +
+        (openings[key].opening == null ? field('ยอดสะสมถึงเมื่อวาน (ถ้าทราบ)', input(priorAmount, '.01',
+          existing?.values[priorAmount] ?? legacyOpening), true) : '') +
+        '<dl class="brand-calculated"><div><dt>ยอด ' + label + ' วันนี้</dt><dd id="' + key + '-today" aria-live="polite"></dd></div>' +
+        (key === 'vivo' ? '<div><dt>Avg/D</dt><dd id="vivo-pace-today"></dd></div>' : '') +
+        '</dl></fieldset>'
+    }
+    function seriesFields(brand) {
+      return '<fieldset class="series-brand" aria-label="ซีรีส์ ' + brand.label + '"><legend>' + brand.label + '</legend><div class="series-grid">' +
+        brand.series.map((label, index) => quantityField(seriesKey(brand, index), label, brand.label + ' ' + label)).join('') + '</div></fieldset>'
+    }
+    panel.innerHTML = '<div class="report-toolbar">' +
+      (person ? field('พนักงาน', '<select id="report-person">' + options(
+        workspace.people.map(item => [item.id, personReportLabel(item)]), selection.id,
+      ) + '</select>') : '') +
+      field('วันที่', '<input type="date" id="report-date" required value="' + escaped(selection.date) + '">') +
+      '<button class="secondary" type="button" data-history>ประวัติรายงาน</button></div>' +
+      (person ? '<div class="report-layout"><form class="report-entry">' +
+        '<dl class="report-target"><dt>เป้า ' + period + ' (บาท)</dt><dd>' +
+        (target == null ? 'ยังไม่ได้ตั้งเป้า' : money.format(target)) + '</dd></dl>' +
+        '<p class="report-period-note empty" hidden>เพิ่มยอดสะสมถึงวันที่ 15 ในรายงานวันที่ 15 หรือ 16 เพื่อคำนวณยอด H2</p>' +
+        brands.map(brandFields).join('') +
+        '<section class="report-series" aria-labelledby="report-series-title"><h2 id="report-series-title">จำนวนเครื่องตามซีรีส์วันนี้</h2>' +
+        brands.map(seriesFields).join('') + '</section>' +
+        '<details class="report-extra"><summary>จำนวนเครื่องตามรุ่นวันนี้</summary><div class="form-grid">' +
+        models.map((label, index) => field(label, input(modelKey(index)))).join('') + '</div></details>' +
+        '<div class="form-actions"><button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
+        '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
+        '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
+        '<pre class="report-preview" tabindex="0"></pre></div></div>' :
+        '<p class="empty">ลงทะเบียนพนักงานในเมนูพนักงานก่อนสร้างรายงาน</p>')
+    if (existing || formValues) {
+      panel.querySelectorAll('.report-extra').forEach(section => {
+        section.open = [...section.querySelectorAll('input')].some(input => Number(input.value) > 0)
+      })
+    }
+    refreshPreview()
+  }
+
+  function historyEntries() {
+    return Object.entries(records()).sort(([, a], [, b]) =>
+      b.date.localeCompare(a.date) || a.label.localeCompare(b.label, 'th'),
+    )
+  }
+
+  function savedReportText(entry) {
+    const oldH2 = reportPeriod(entry.date) === 'H2' && entry.targetPeriod !== 'H2'
+    const target = oldH2 ? getTarget(entry.id, entry.date.slice(0, 7), 'H2') : entry.target
+    return reportText(records(), { ...entry, target })
+  }
+
+  function renderHistory(message = '') {
+    checked.clear()
+    const entries = historyEntries()
+    history.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="report-history-title">ประวัติรายงาน</h2>' +
+      '<button type="button" class="close" aria-label="ปิดประวัติ">×</button></div>' +
+      (entries.length ? '<ul class="report-history-list">' + entries.map(([key, entry]) =>
+        '<li class="report-history-row"><input type="checkbox" value="' + escaped(key) +
+        '" aria-label="' + escaped('เลือก ' + entry.label + ' ' + shortReportDate(entry.date)) + '">' +
+        '<details><summary><time datetime="' + escaped(entry.date) + '">' + shortReportDate(entry.date) +
+        '</time><span>' + escaped(entry.label) + '</span></summary><pre tabindex="0">' +
+        escaped(savedReportText(entry)) + '</pre></details></li>',
+      ).join('') + '</ul>' : '<p class="empty">ยังไม่มีรายงานที่บันทึก</p>') +
+      '<div class="form-actions"><p class="copy-feedback" role="status">' + escaped(message) + '</p>' +
+      (entries.length ? '<button type="button" class="secondary danger" data-delete-selected disabled>ลบที่เลือก</button>' +
+        '<button type="button" class="primary" data-copy-selected disabled>คัดลอกที่เลือก</button>' : '') + '</div></div>'
+  }
+
+  async function removeSelected(button) {
+    if (writing || !checked.size) return
+    const keys = new Set(checked)
+    if (!confirm('ลบรายงานที่เลือก ' + keys.size + ' รายการหรือไม่?')) return
+    const form = panel.querySelector('form')
+    const formValues = form && !keys.has(dayKey(selection.id, selection.date)) ? new FormData(form) : undefined
+    writing = true
+    button.disabled = true
+    try {
+      await remove(keys)
+      show(formValues)
+      renderHistory('ลบรายงานแล้ว ' + keys.size + ' รายการ')
+      history.querySelector('.close').focus()
+    } catch (error) {
+      history.querySelector('.copy-feedback').textContent = error.message
+    } finally {
+      writing = false
+      button.disabled = !checked.size
+    }
+  }
+
+  async function copy(text, container) {
+    const feedback = container.querySelector('.copy-feedback')
+    function announce(message) {
+      if (feedback) feedback.textContent = message
+      else notify(message)
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      announce('คัดลอกแล้ว')
+    } catch {
+      let fallback = container.querySelector('.copy-fallback')
+      if (!fallback) {
+        fallback = document.createElement('textarea')
+        fallback.className = 'copy-fallback'
+        fallback.setAttribute('aria-label', 'ข้อความสำหรับคัดลอก')
+        fallback.readOnly = true
+        container.append(fallback)
+      }
+      fallback.value = text
+      fallback.focus()
+      fallback.select()
+      announce('เลือกข้อความแล้ว กดคัดลอกได้เลย')
+    }
+  }
+
+  panel.addEventListener('change', event => {
+    const input = event.target
+    if (input.id === 'report-person') selection.id = input.value
+    else if (input.id === 'report-date' && input.value && input.validity.valid) selection.date = input.value
+    else return
+    show()
+    panel.querySelector('#' + input.id)?.focus()
+  })
+  panel.addEventListener('input', event => {
+    if (event.target.form) refreshPreview()
+  })
+  panel.addEventListener('click', event => {
+    const stepper = event.target.closest('[data-quantity-step]')
+    if (stepper) {
+      const input = stepper.closest('.quantity-stepper').querySelector('input')
+      const current = Math.trunc(input.valueAsNumber) || 0
+      input.value = Math.min(Number(input.max), Math.max(0, current + Number(stepper.dataset.quantityStep)))
+      refreshPreview()
+      return
+    }
+    if (event.target.closest('[data-history]')) {
+      renderHistory()
+      history.showModal()
+    }
+    if (event.target.closest('[data-copy-report]')) {
+      void copy(panel.querySelector('.report-preview').textContent, panel.querySelector('.report-output'))
+    }
+  })
+  panel.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (writing) return
+    if (!panel.querySelector('#report-date').reportValidity()) return
+    const form = event.target
+    const record = draftRecord()
+    if (!record) return
+    const submit = form.querySelector('button[type=submit]')
+    writing = true
+    submit.disabled = true
+    try {
+      await commit(record)
+      notify('บันทึกรายงานแล้ว')
+      refreshPreview()
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      writing = false
+      submit.disabled = false
+    }
+  })
+  panel.addEventListener('invalid', event => {
+    const detail = event.target.closest('details')
+    if (detail) detail.open = true
+  }, true)
+  history.addEventListener('change', event => {
+    const checkbox = event.target.closest('input[type=checkbox]')
+    if (!checkbox) return
+    if (checkbox.checked) checked.add(checkbox.value)
+    else checked.delete(checkbox.value)
+    const button = history.querySelector('[data-copy-selected]')
+    button.disabled = !checked.size
+    button.textContent = checked.size ? 'คัดลอกที่เลือก (' + checked.size + ')' : 'คัดลอกที่เลือก'
+    const removeButton = history.querySelector('[data-delete-selected]')
+    removeButton.disabled = writing || !checked.size
+    removeButton.textContent = checked.size ? 'ลบที่เลือก (' + checked.size + ')' : 'ลบที่เลือก'
+  })
+  history.addEventListener('cancel', event => { if (writing) event.preventDefault() })
+  history.addEventListener('close', () => panel.querySelector('[data-history]').focus())
+  history.addEventListener('click', event => {
+    if (writing) return
+    if (event.target === history || event.target.closest('.close')) {
+      history.close()
+      return
+    }
+    const removeButton = event.target.closest('[data-delete-selected]')
+    if (removeButton) void removeSelected(removeButton)
+    if (event.target.closest('[data-copy-selected]')) {
+      const text = historyEntries().filter(([key]) => checked.has(key))
+        .map(([, entry]) => savedReportText(entry)).join('\n\n')
+      if (text) void copy(text, history.querySelector('.dialog-inner'))
+    }
+  })
+  return { show }
+}
