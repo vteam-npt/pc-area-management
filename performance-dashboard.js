@@ -1,6 +1,6 @@
 import { saleKey } from './model.js'
 import {
-  bangkokToday, dailyBenchmark, elapsedPeriodDays, periodProgress, personReportLabel, remainingPeriodDays,
+  bangkokToday, dailyBenchmark, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
 } from './report-data.js'
 
@@ -57,14 +57,13 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
   const { period, done, recorded } = periodProgress(rows, date)
   const vivo = rows.at(-1)?.vivo.total ?? 0
   const oppo = rows.at(-1)?.oppo.total ?? 0
-  const days = elapsedPeriodDays(date)
   const checkpoints = []
-  const expected = target == null ? null : target * days / (days + remainingPeriodDays(date))
-  if (expected != null && recorded && expected > done) {
-    checkpoints.push('ยอดสะสมต่ำกว่าเป้าตามวัน ' + money.format(expected - done) + ' บาท')
+  const average = dailyBenchmark(target)
+  const paceDifference = periodPaceDifference(average, date, recorded ? done : null)
+  if (paceDifference != null && paceDifference < 0) {
+    checkpoints.push('ยอดสะสมต่ำกว่าเป้าตามวัน ' + money.format(-paceDifference) + ' บาท')
   }
   if (today?.vivo.daily != null) {
-    const average = dailyBenchmark(target)
     if (average != null && today.vivo.daily < average) {
       checkpoints.push('ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(average - today.vivo.daily) + ' บาท')
     }

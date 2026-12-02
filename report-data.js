@@ -19,13 +19,6 @@ const dayNumber = date => Number(date.slice(-2))
 
 export const reportPeriod = date => dayNumber(date) <= 15 ? 'H1' : 'H2'
 
-export function remainingPeriodDays(date) {
-  const day = dayNumber(date)
-  if (day <= 15) return 15 - day
-  const [year, month] = date.split('-').map(Number)
-  return new Date(Date.UTC(year, month, 0)).getUTCDate() - day
-}
-
 export const elapsedPeriodDays = date => dayNumber(date) - (reportPeriod(date) === 'H2' ? 15 : 0)
 
 export function bangkokToday() {
@@ -119,14 +112,17 @@ export function dailyBenchmark(target) {
   return target == null ? null : baht(target / 15)
 }
 
+export function periodPaceDifference(average, date, done) {
+  return average == null || done == null ? null : baht(done - average * elapsedPeriodDays(date))
+}
+
 export function reportText(records, input) {
   const earlier = employeeMonth(records, input.id, input.date.slice(0, 7))
     .filter(record => record.date < input.date)
   const month = salesBalances([...earlier, input])
-  const today = month.at(-1).vivo
-  const { done } = periodProgress(month, input.date)
+  const { done, recorded } = periodProgress(month, input.date)
   const average = dailyBenchmark(input.target)
-  const dailyDifference = average == null || today.daily == null ? null : baht(today.daily - average)
+  const dailyDifference = periodPaceDifference(average, input.date, recorded ? done : null)
   const targetDifference = input.target == null || done == null ? null : baht(done - input.target)
 
   const outputs = [
