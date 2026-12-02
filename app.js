@@ -2,7 +2,7 @@ import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261203-2'
-import { createReportPanel } from './report-panel.js?v=20261203-3'
+import { createReportPanel } from './report-panel.js?v=20261203-4'
 import { createPerformanceDashboard } from './performance-dashboard.js?v=20261203-2'
 
 const $ = selector => document.querySelector(selector)
@@ -267,6 +267,14 @@ const options = (entries, value) => entries.map(([key, label]) =>
 const field = (label, inner, full = false) =>
   '<label class="field' + (full ? ' full' : '') + '"><span>' + escaped(label) + '</span>' + inner + '</label>'
 
+function scoreChanges(id, scores) {
+  return Object.keys(skillLabels).flatMap(skill => {
+    const before = saved.skills[id]?.[skill] ?? null
+    const after = scores[skill] ?? null
+    return before === after ? [] : [{ id, skill, before, after }]
+  })
+}
+
 function updatePersonDialog(seekFocus = true) {
   const person = draft.people.find(item => item.id === profile.id)
   const editing = profile.tab === 'edit'
@@ -277,7 +285,7 @@ function updatePersonDialog(seekFocus = true) {
     person.age != null ? person.age + ' ปี' : '',
     storeLine(person),
   ].filter(Boolean).join(' · ') : ''
-  const scores = draft.skills[person?.id] ?? {}
+  const { scores } = profile
   const history = draft.history.filter(item => item.id === person?.id)
   const tabButton = (key, label) => '<button type="button" class="secondary" data-profile-tab="' + key +
     '" aria-pressed="' + (profile.tab === key) + '">' + label + '</button>'
@@ -304,7 +312,7 @@ function updatePersonDialog(seekFocus = true) {
       shortDate.format(new Date(item.time)) + '</time></li>',
     ).join('') + '</ul>'
   } else {
-    body = Object.entries(skillLabels).map(([skill, label]) =>
+    body = '<form id="assessment-form">' + Object.entries(skillLabels).map(([skill, label]) =>
       '<div class="skill-row"><strong id="label-' + skill + '">' + label + '</strong><div class="rating" role="group" aria-labelledby="label-' +
       skill + '">' + Array.from({ length: 10 }, (_, index) => {
         const score = index + 1
@@ -312,7 +320,9 @@ function updatePersonDialog(seekFocus = true) {
           '" data-skill="' + skill + '" data-score="' + score + '" aria-label="' + score +
           ' จาก 10" aria-pressed="' + (scores[skill] === score) + '">' + (scores[skill] >= score ? '●' : '○') + '</button>'
       }).join('') + '</div></div>',
-    ).join('')
+    ).join('') + '<div class="form-actions"><span role="status"></span>' +
+      '<button type="submit" class="primary"' + (scoreChanges(profile.id, scores).length ? '' : ' disabled') +
+      '>ส่งผลประเมิน</button></div></form>'
   }
   dialog.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><span>' + (newPerson ? 'พนักงานใหม่' : areaName(person.areaId)) +
     '</span><button type="button" class="close" aria-label="ปิด">×</button></div>' +
@@ -331,10 +341,36 @@ function updatePersonDialog(seekFocus = true) {
 function openPerson(id, source = null) {
   if (saving || !draft) return
   lastProfileButton = source
-  profile = { id, tab: id ? 'skills' : 'edit' }
+  profile = { id, tab: id ? 'skills' : 'edit', scores: { ...draft.skills[id] } }
   updatePersonDialog()
   dialog.showModal()
   dialog.querySelector(id ? '.close' : '[name=name]')?.focus()
+}
+
+async function submitAssessment(form) {
+  const { id, scores } = profile
+  const updates = scoreChanges(id, scores)
+  if (!updates.length) return
+  const feedback = form.querySelector('[role=status]')
+  if (!saved.people.some(person => person.id === id)) {
+    feedback.textContent = 'กรุณาบันทึกข้อมูลพนักงานก่อนส่งผลประเมิน'
+    return
+  }
+  const submit = form.querySelector('[type=submit]')
+  const time = new Date().toISOString()
+  submit.disabled = true
+  try {
+    await persistWorkspaceChange(workspace => ({
+      ...workspace,
+      skills: { ...workspace.skills, [id]: scores },
+      history: [...updates.map(update => ({ ...update, time })), ...workspace.history],
+    }))
+    dialog.close()
+    alertStatus('บันทึกผลประเมินแล้ว')
+  } catch (error) {
+    feedback.textContent = error.message
+    submit.disabled = false
+  }
 }
 
 async function imageFromFile(file) {
@@ -364,7 +400,9 @@ function normalizeStore(previous, name, code) {
 
 dialog.addEventListener('submit', async event => {
   event.preventDefault()
-  if (event.target.id !== 'staff-form' || saving) return
+  if (saving) return
+  if (event.target.id === 'assessment-form') return void submitAssessment(event.target)
+  if (event.target.id !== 'staff-form') return
   const form = event.target
   const data = new FormData(form)
   const name = data.get('name').trim()
@@ -412,9 +450,10 @@ dialog.addEventListener('submit', async event => {
 })
 
 dialog.addEventListener('input', event => event.target.setCustomValidity?.(''))
+dialog.addEventListener('cancel', event => { if (saving) event.preventDefault() })
 dialog.addEventListener('click', event => {
-  if (event.target === dialog || event.target.closest('.close')) return void dialog.close()
   if (saving) return
+  if (event.target === dialog || event.target.closest('.close')) return void dialog.close()
   const tab = event.target.closest('[data-profile-tab]')
   if (tab) {
     profile.tab = tab.dataset.profileTab
@@ -424,9 +463,8 @@ dialog.addEventListener('click', event => {
   const rating = event.target.closest('[data-skill]')
   if (rating) {
     const { skill, score } = rating.dataset
-    const values = draft.skills[profile.id] ??= {}
+    const values = profile.scores
     values[skill] = values[skill] === Number(score) ? null : Number(score)
-    changes(true)
     updatePersonDialog(false)
     dialog.querySelector('[data-skill="' + skill + '"][data-score="' + score + '"]').focus()
   }
@@ -523,23 +561,11 @@ sales.addEventListener('submit', event => {
   renderSales()
 })
 
-function withHistory() {
-  const timestamp = new Date().toISOString()
-  const entries = draft.people.flatMap(person =>
-    Object.keys(skillLabels).flatMap(skill => {
-      const before = saved.skills[person.id]?.[skill] ?? null
-      const after = draft.skills[person.id]?.[skill] ?? null
-      return before === after ? [] : [{ id: person.id, skill, before, after, time: timestamp }]
-    }),
-  )
-  return { ...draft, revision: saved.revision + 1, history: [...entries, ...draft.history] }
-}
-
 $('#save').addEventListener('click', async () => {
   if (!dirty || saving) return
   setBusy(true)
   try {
-    const next = withHistory()
+    const next = { ...draft, revision: saved.revision + 1 }
     await save(next, saved.revision)
     saved = next
     draft = structuredClone(next)
@@ -619,13 +645,44 @@ function setupNavigation() {
   })
 }
 let suppressTouchClick = 0
-function openFromTile(event) {
-  if (event.currentTarget === mapPeople && event.detail && performance.now() < suppressTouchClick) return
+let mapActionSource
+const actionDialog = document.createElement('dialog')
+actionDialog.id = 'person-action'
+actionDialog.setAttribute('aria-labelledby', 'person-action-title')
+actionDialog.innerHTML = '<div class="dialog-inner"><div class="dialog-top">' +
+  '<h2 id="person-action-title"></h2><button type="button" class="close" aria-label="ปิดตัวเลือก" autofocus>×</button></div>' +
+  '<div class="form-actions"><button type="button" class="secondary" data-person-action="reports">เข้า Excel</button>' +
+  '<button type="button" class="primary" data-person-action="assessment">ประเมิน</button></div></div>'
+document.body.append(actionDialog)
+
+staff.addEventListener('click', event => {
   const button = event.target.closest('[data-person]')
   if (button) openPerson(button.dataset.person, button)
-}
-staff.addEventListener('click', openFromTile)
-mapPeople.addEventListener('click', openFromTile)
+})
+mapPeople.addEventListener('click', event => {
+  if (saving || !draft || (event.detail && performance.now() < suppressTouchClick)) return
+  const button = event.target.closest('[data-person]')
+  const person = draft.people.find(item => item.id === button?.dataset.person)
+  if (!person) return
+  mapActionSource = button
+  $('#person-action-title').textContent = person.nickname || person.name
+  actionDialog.showModal()
+})
+actionDialog.addEventListener('click', event => {
+  if (event.target === actionDialog || event.target.closest('.close')) return void actionDialog.close()
+  const button = event.target.closest('[data-person-action]')
+  if (!button) return
+  const id = mapActionSource.dataset.person
+  actionDialog.close()
+  if (button.dataset.personAction === 'assessment') {
+    openPerson(id, mapActionSource)
+  } else {
+    reports.selectPerson(id)
+    setView('reports')
+    window.scrollTo(0, 0)
+    $('h1').focus({ preventScroll: true })
+  }
+})
 
 let touchDrag
 mapPeople.addEventListener('pointerdown', event => {
@@ -689,7 +746,7 @@ window.addEventListener('beforeunload', event => {
   event.returnValue = ''
 })
 
-async function persistReportChange(update) {
+async function persistWorkspaceChange(update) {
   if (saving) throw new Error('กำลังบันทึก กรุณาลองอีกครั้ง')
   setBusy(true)
   try {
@@ -707,13 +764,13 @@ async function persistReportChange(update) {
 async function commitReport(record) {
   if (!saved.people.some(person => person.id === record.id)) throw new Error('กรุณาบันทึกข้อมูลพนักงานก่อนบันทึกรายงาน')
   const key = dayKey(record.id, record.date)
-  await persistReportChange(workspace => ({
+  await persistWorkspaceChange(workspace => ({
     ...workspace, dailyReports: { ...workspace.dailyReports, [key]: record },
   }))
 }
 
 async function deleteReports(keys) {
-  await persistReportChange(workspace => ({
+  await persistWorkspaceChange(workspace => ({
     ...workspace,
     dailyReports: Object.fromEntries(Object.entries(workspace.dailyReports).filter(([key]) => !keys.has(key))),
   }))

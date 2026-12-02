@@ -55,7 +55,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         workspace.people.map(item => [item.id, personReportLabel(item)]), selection.id,
       ) + '</select>') : '') +
       field('วันที่', '<input type="date" id="report-date" required value="' + escaped(selection.date) + '">') +
-      '<button class="secondary" type="button" data-history>ประวัติรายงาน</button></div>' +
+      '<button class="secondary" type="button" data-history>รายงานรายคน</button></div>' +
       '<div class="report-content"></div>'
     renderEntry(formValues)
   }
@@ -113,17 +113,22 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         brands.map(seriesFields).join('') + '</section>' +
         '<section class="report-counts" aria-labelledby="report-models-title"><h2 id="report-models-title">จำนวนเครื่องตามรุ่นวันนี้</h2>' +
         '<div class="quantity-list">' + models.map((label, index) => quantityField(modelKey(index), label, label)).join('') + '</div></section>' +
-        '<div class="form-actions"><button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
+        '<div class="form-actions">' +
+        (existing ? '<button class="secondary danger" type="button" data-delete-report>ลบรายงานนี้</button>' : '') +
+        '<button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
         '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
         '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
         '<pre class="report-preview" tabindex="0"></pre></div></div>'
     refreshPreview()
   }
 
-  function historyEntries() {
-    return Object.entries(records()).sort(([, a], [, b]) =>
-      b.date.localeCompare(a.date) || a.label.localeCompare(b.label, 'th'),
-    )
+  function latestReportEntries() {
+    const latestByPerson = new Map()
+    for (const [key, entry] of Object.entries(records())) {
+      const latest = latestByPerson.get(entry.id)
+      if (!latest || entry.date > latest[1].date) latestByPerson.set(entry.id, [key, entry])
+    }
+    return Array.from(latestByPerson.values()).sort(([, a], [, b]) => a.label.localeCompare(b.label, 'th'))
   }
 
   function savedReportText(entry) {
@@ -134,14 +139,14 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
 
   function renderHistory(message = '') {
     checked.clear()
-    const entries = historyEntries()
-    history.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="report-history-title">ประวัติรายงาน</h2>' +
-      '<button type="button" class="close" aria-label="ปิดประวัติ">×</button></div>' +
+    const entries = latestReportEntries()
+    history.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="report-history-title">รายงานรายคน</h2>' +
+      '<button type="button" class="close" aria-label="ปิดรายงานรายคน">×</button></div>' +
       (entries.length ? '<ul class="report-history-list">' + entries.map(([key, entry]) =>
         '<li class="report-history-row"><input type="checkbox" value="' + escaped(key) +
         '" aria-label="' + escaped('เลือก ' + entry.label + ' ' + shortReportDate(entry.date)) + '">' +
-        '<details><summary><time datetime="' + escaped(entry.date) + '">' + shortReportDate(entry.date) +
-        '</time><span>' + escaped(entry.label) + '</span></summary><pre tabindex="0">' +
+        '<details><summary><span>' + escaped(entry.label) + '</span> <time datetime="' + escaped(entry.date) + '">' +
+        shortReportDate(entry.date) + '</time></summary><pre tabindex="0">' +
         escaped(savedReportText(entry)) + '</pre></details></li>',
       ).join('') + '</ul>' : '<p class="empty">ยังไม่มีรายงานที่บันทึก</p>') +
       '<div class="form-actions"><p class="copy-feedback" role="status">' + escaped(message) + '</p>' +
@@ -149,29 +154,36 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         '<button type="button" class="primary" data-copy-selected disabled>คัดลอกที่เลือก</button>' : '') + '</div></div>'
   }
 
-  async function removeSelected(button) {
-    if (writing || !checked.size) return
-    const keys = new Set(checked)
+  async function deleteReports(keys, button) {
+    if (writing || !keys.size) return
     if (!confirm('ลบรายงานที่เลือก ' + keys.size + ' รายการหรือไม่?')) return
-    const removesOpenReport = keys.has(dayKey(selection.id, selection.date))
-    const form = panel.querySelector('form')
-    const formValues = form && !removesOpenReport ? new FormData(form) : undefined
+    const fromHistory = history.open
     writing = true
     button.disabled = true
     try {
       await remove(keys)
+      const removesOpenReport = keys.has(dayKey(selection.id, selection.date))
+      const form = panel.querySelector('form')
+      const formValues = form && !removesOpenReport ? new FormData(form) : undefined
       if (removesOpenReport) {
-        const latest = historyEntries().find(([, entry]) => entry.id === selection.id)?.[1]
+        const latest = latestReportEntries().find(([, entry]) => entry.id === selection.id)?.[1]
         selection.date = latest?.date ?? selection.date
       }
       show(formValues)
-      renderHistory('ลบรายงานแล้ว ' + keys.size + ' รายการ')
-      history.querySelector('.close').focus()
+      const message = 'ลบรายงานแล้ว ' + keys.size + ' รายการ'
+      if (fromHistory) {
+        renderHistory(message)
+        history.querySelector('.close').focus()
+      } else {
+        notify(message)
+        panel.querySelector('#report-date').focus()
+      }
     } catch (error) {
-      history.querySelector('.copy-feedback').textContent = error.message
+      if (fromHistory) history.querySelector('.copy-feedback').textContent = error.message
+      else notify(error.message)
     } finally {
       writing = false
-      button.disabled = !checked.size
+      button.disabled = fromHistory && !checked.size
     }
   }
 
@@ -228,10 +240,12 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       refreshPreview()
       return
     }
-    if (event.target.closest('[data-history]')) {
+    if (!writing && event.target.closest('[data-history]')) {
       renderHistory()
       history.showModal()
     }
+    const deleteButton = event.target.closest('[data-delete-report]')
+    if (deleteButton) void deleteReports(new Set([dayKey(selection.id, selection.date)]), deleteButton)
     if (event.target.closest('[data-copy-report]')) {
       void copy(panel.querySelector('.report-preview').textContent, panel.querySelector('.report-output'))
     }
@@ -278,12 +292,15 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       return
     }
     const removeButton = event.target.closest('[data-delete-selected]')
-    if (removeButton) void removeSelected(removeButton)
+    if (removeButton) void deleteReports(new Set(checked), removeButton)
     if (event.target.closest('[data-copy-selected]')) {
-      const text = historyEntries().filter(([key]) => checked.has(key))
+      const text = latestReportEntries().filter(([key]) => checked.has(key))
         .map(([, entry]) => savedReportText(entry)).join('\n\n')
       if (text) void copy(text, history.querySelector('.dialog-inner'))
     }
   })
-  return { show }
+  return {
+    selectPerson(id) { selection.id = id },
+    show,
+  }
 }
