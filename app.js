@@ -278,8 +278,9 @@ function scoreChanges(id, scores) {
 function updatePersonDialog(seekFocus = true) {
   const person = draft.people.find(item => item.id === profile.id)
   const editing = profile.tab === 'edit'
+  const showingInfo = profile.tab === 'info'
   const newPerson = !person
-  const details = person ? [
+  const details = person && !showingInfo ? [
     person.employeeCode ? 'รหัส ' + person.employeeCode : '',
     person.nickname && person.nickname !== person.name ? person.nickname : '',
     person.age != null ? person.age + ' ปี' : '',
@@ -305,6 +306,15 @@ function updatePersonDialog(seekFocus = true) {
       '<div class="form-actions">' + (newPerson ? '' :
         '<button type="button" class="secondary danger" id="delete-person">ลบพนักงาน</button>') +
       '<button class="primary" type="submit">' + (newPerson ? 'เพิ่มพนักงาน' : 'ใช้การแก้ไข') + '</button></div></form>'
+  } else if (showingInfo) {
+    const fields = [
+      ['ชื่อเล่น', person.nickname], ['อายุ', person.age == null ? '' : person.age + ' ปี'],
+      ['รหัสพนักงาน', person.employeeCode], ['ร้านประจำ', person.store],
+      ['รหัสร้าน', person.code], ['พื้นที่', areaName(person.areaId)],
+    ]
+    body = '<dl class="person-data">' + fields.map(([label, value]) =>
+      '<div><dt>' + label + '</dt><dd>' + escaped(value || '—') + '</dd></div>',
+    ).join('') + '</dl>'
   } else if (profile.tab === 'history') {
     body = '<ul class="history-list">' + history.map(item =>
       '<li><span>' + skillLabels[item.skill] + ' · ' + (item.before ?? '–') + ' → ' +
@@ -324,13 +334,14 @@ function updatePersonDialog(seekFocus = true) {
       '<button type="submit" class="primary"' + (scoreChanges(profile.id, scores).length ? '' : ' disabled') +
       '>ส่งผลประเมิน</button></div></form>'
   }
-  dialog.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><span>' + (newPerson ? 'พนักงานใหม่' : areaName(person.areaId)) +
+  dialog.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><span>' + (newPerson ? 'พนักงานใหม่' : showingInfo ? 'ข้อมูลพนักงาน' : areaName(person.areaId)) +
     '</span><button type="button" class="close" aria-label="ปิด">×</button></div>' +
-    (person ? '<div class="person-head">' + avatar(person) + '<div><h2 id="person-heading">' +
+    (person ? '<div class="person-head' + (showingInfo ? ' person-head-info' : '') + '">' + avatar(person) + '<div><h2 id="person-heading">' +
       escaped(person.name) + '</h2>' + (details ? '<p>' + escaped(details) + '</p>' : '') + '</div></div>' :
       '<h2 id="person-heading" class="dialog-top">ลงทะเบียนพนักงาน</h2>') +
     (newPerson ? '' : '<nav class="profile-tabs" aria-label="รายละเอียดพนักงาน">' +
-      tabButton('skills', 'ประเมิน') + (history.length ? tabButton('history', 'ประวัติ') : '') + tabButton('edit', 'แก้ไข') + '</nav>') +
+      tabButton('info', 'ข้อมูล') + tabButton('skills', 'ประเมิน') +
+      (history.length ? tabButton('history', 'ประวัติ') : '') + tabButton('edit', 'แก้ไข') + '</nav>') +
     body + '</div>'
   if (seekFocus && dialog.open) {
     const active = dialog.querySelector(editing ? '[name=name]' : '[data-profile-tab][aria-pressed=true]')
@@ -338,10 +349,10 @@ function updatePersonDialog(seekFocus = true) {
   }
 }
 
-function openPerson(id, source = null) {
+function openPerson(id, source = null, tab = id ? 'skills' : 'edit') {
   if (saving || !draft) return
   lastProfileButton = source
-  profile = { id, tab: id ? 'skills' : 'edit', scores: { ...draft.skills[id] } }
+  profile = { id, tab, scores: { ...draft.skills[id] } }
   updatePersonDialog()
   dialog.showModal()
   dialog.querySelector(id ? '.close' : '[name=name]')?.focus()
@@ -649,10 +660,12 @@ let mapActionSource
 const actionDialog = document.createElement('dialog')
 actionDialog.id = 'person-action'
 actionDialog.setAttribute('aria-labelledby', 'person-action-title')
-actionDialog.innerHTML = '<div class="dialog-inner"><div class="dialog-top">' +
-  '<h2 id="person-action-title"></h2><button type="button" class="close" aria-label="ปิดตัวเลือก" autofocus>×</button></div>' +
-  '<div class="form-actions"><button type="button" class="secondary" data-person-action="reports">เข้า Excel</button>' +
-  '<button type="button" class="primary" data-person-action="assessment">ประเมิน</button></div></div>'
+actionDialog.innerHTML = '<div class="dialog-inner person-action-content">' +
+  '<button type="button" class="close" aria-label="ปิดตัวเลือก" autofocus>×</button>' +
+  '<div class="person-action-photo"></div><h2 id="person-action-title"></h2>' +
+  '<div class="person-action-buttons"><button type="button" class="primary" data-person-action="reports">ส่งยอด</button>' +
+  '<button type="button" class="secondary" data-person-action="skills">Skill</button>' +
+  '<button type="button" class="secondary" data-person-action="info">ข้อมูล</button></div></div>'
 document.body.append(actionDialog)
 
 staff.addEventListener('click', event => {
@@ -665,6 +678,7 @@ mapPeople.addEventListener('click', event => {
   const person = draft.people.find(item => item.id === button?.dataset.person)
   if (!person) return
   mapActionSource = button
+  actionDialog.querySelector('.person-action-photo').innerHTML = avatar(person)
   $('#person-action-title').textContent = person.nickname || person.name
   actionDialog.showModal()
 })
@@ -673,14 +687,15 @@ actionDialog.addEventListener('click', event => {
   const button = event.target.closest('[data-person-action]')
   if (!button) return
   const id = mapActionSource.dataset.person
+  const action = button.dataset.personAction
   actionDialog.close()
-  if (button.dataset.personAction === 'assessment') {
-    openPerson(id, mapActionSource)
-  } else {
+  if (action === 'reports') {
     reports.selectPerson(id)
     setView('reports')
     window.scrollTo(0, 0)
     $('h1').focus({ preventScroll: true })
+  } else {
+    openPerson(id, mapActionSource, action)
   }
 })
 
