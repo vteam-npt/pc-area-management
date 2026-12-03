@@ -65,10 +65,27 @@ export function salesBalances(rows) {
   })
 }
 
-export function reportDayBalances(records, input) {
+function reportTimeline(records, input) {
   const earlier = employeeMonth(records, input.id, input.date.slice(0, 7)).filter(record => record.date < input.date)
-  const timeline = salesBalances([...earlier, input])
-  return { ...timeline.at(-1), progress: periodProgress(timeline, input.date) }
+  return salesBalances([...earlier, input])
+}
+
+function monthlySeriesTotal(timeline, key) {
+  return timeline.reduce((total, row) => {
+    const monthly = row.seriesMonthTotals?.[key]
+    const daily = row.values[key]
+    if (monthly != null) return monthly
+    return daily == null ? total : (total ?? 0) + daily
+  }, null)
+}
+
+export function reportDayBalances(records, input) {
+  const timeline = reportTimeline(records, input)
+  const seriesMonthTotals = Object.fromEntries(brands.flatMap(brand => brand.series.map((_, index) => {
+    const key = seriesKey(brand, index)
+    return [key, monthlySeriesTotal(timeline, key)]
+  })))
+  return { ...timeline.at(-1), seriesMonthTotals, progress: periodProgress(timeline, input.date) }
 }
 
 function halfBoundary(timeline, key) {
@@ -123,9 +140,7 @@ export function periodPaceDifference(average, date, done) {
 }
 
 export function reportText(records, input) {
-  const earlier = employeeMonth(records, input.id, input.date.slice(0, 7))
-    .filter(record => record.date < input.date)
-  const month = salesBalances([...earlier, input])
+  const month = reportTimeline(records, input)
   const { done, recorded } = periodProgress(month, input.date)
   const average = dailyBenchmark(input.target)
   const dailyDifference = periodPaceDifference(average, input.date, recorded ? done : null)
@@ -142,14 +157,12 @@ export function reportText(records, input) {
       return label + ' : ' + count(input, units) + '/' + unitsTotal + '/' + money.format(total ?? 0)
     }),
     ...brands.map(brand => brand.series.join('/') + ' : ' +
-      brand.series.map((_, index) => sum(month, seriesKey(brand, index))).join('/'),
+      brand.series.map((_, index) => monthlySeriesTotal(month, seriesKey(brand, index)) ?? 0).join('/'),
     ),
     ...models.map((label, index) => {
       const key = modelKey(index)
       return label + ' = ' + count(input, key) + '/' + sum(month, key)
     }),
   ]
-  return [shortReportDate(input.date), '', input.label,
-    ...outputs.map((line, index) => (index + 1) + '.' + line),
-  ].join('\n')
+  return [input.label, ...outputs].join('\n')
 }

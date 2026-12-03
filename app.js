@@ -1,9 +1,9 @@
 import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
-import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261203-2'
-import { createReportPanel } from './report-panel.js?v=20261203-4'
-import { createPerformanceDashboard } from './performance-dashboard.js?v=20261203-2'
+import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261203-11'
+import { createReportPanel } from './report-panel.js?v=20261203-11'
+import { createPerformanceDashboard } from './performance-dashboard.js?v=20261203-11'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('#person')
@@ -787,9 +787,9 @@ async function persistWorkspaceChange(update) {
   setBusy(true)
   try {
     const revision = saved.revision + 1
-    const next = { ...update(saved), revision }
+    const next = { ...update(saved, revision), revision }
     await save(next, saved.revision)
-    draft = { ...update(draft), revision }
+    draft = { ...update(draft, revision), revision }
     saved = next
     dashboard.refreshBadge()
   } finally {
@@ -800,8 +800,8 @@ async function persistWorkspaceChange(update) {
 async function commitReport(record) {
   if (!saved.people.some(person => person.id === record.id)) throw new Error('กรุณาบันทึกข้อมูลพนักงานก่อนบันทึกรายงาน')
   const key = dayKey(record.id, record.date)
-  await persistWorkspaceChange(workspace => ({
-    ...workspace, dailyReports: { ...workspace.dailyReports, [key]: record },
+  await persistWorkspaceChange((workspace, revision) => ({
+    ...workspace, dailyReports: { ...workspace.dailyReports, [key]: { ...record, savedRevision: revision } },
   }))
 }
 

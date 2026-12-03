@@ -1,7 +1,7 @@
 import {
   bangkokToday, brands, dailyBenchmark, dayKey, modelKey, models, personReportLabel,
   reportDayBalances, reportPeriod, reportText, seriesKey, shortReportDate,
-} from './report-data.js?v=20261203-2'
+} from './report-data.js?v=20261203-11'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
@@ -18,14 +18,17 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     const form = panel.querySelector('form')
     if (!form) return null
     const values = {}
+    const seriesMonthTotals = {}
     for (const input of form.querySelectorAll('[data-daily]')) {
-      if (input.value !== '' && input.validity.valid) values[input.name] = input.valueAsNumber
+      if (input.value === '' || !input.validity.valid) continue
+      const fields = input.hasAttribute('data-series-total') ? seriesMonthTotals : values
+      fields[input.name] = input.valueAsNumber
     }
     for (const brand of brands) {
       if (values[brand.monthAmount] == null) delete values[brand.priorAmount]
     }
     return {
-      ...selection, label: personReportLabel(activePerson()), values,
+      ...selection, label: personReportLabel(activePerson()), values, seriesMonthTotals,
       target: selectedTarget(), targetPeriod: reportPeriod(selection.date),
     }
   }
@@ -73,16 +76,18 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     const period = reportPeriod(selection.date)
     const openings = reportDayBalances(records(), { ...selection, values: {} })
     const savedBalances = existing ? reportDayBalances(records(), existing) : null
-    const input = (name, step = '1', value = existing?.values[name], inputId = '') => {
+    const monthlySeries = (savedBalances ?? openings).seriesMonthTotals
+    const input = (name, step, value, inputId = '', seriesTotal = false) => {
       return '<input type="number" min="0" max="999999999" name="' + name + '" step="' + step +
         '" value="' + escaped(formValues?.get(name) ?? value) + '" inputmode="' + (step === '1' ? 'numeric' : 'decimal') +
-        '"' + (inputId ? ' id="' + inputId + '" placeholder="0"' : '') + ' data-daily>'
+        '"' + (inputId ? ' id="' + inputId + '" placeholder="0"' : '') +
+        (seriesTotal ? ' data-series-total' : '') + ' data-daily>'
     }
-    function quantityField(name, label, buttonLabel) {
+    function quantityField(name, label, buttonLabel, { value = existing?.values[name], seriesTotal = false } = {}) {
       const id = 'report-' + name
       return '<div class="quantity-field"><label for="' + id + '">' + escaped(label) + '</label><div class="quantity-stepper">' +
         '<button type="button" data-quantity-step="-1" aria-label="ลด ' + escaped(buttonLabel) + '">−</button>' +
-        input(name, '1', existing?.values[name], id) +
+        input(name, '1', value, id, seriesTotal) +
         '<button type="button" data-quantity-step="1" aria-label="เพิ่ม ' + escaped(buttonLabel) + '">+</button></div></div>'
     }
     function brandFields(brand) {
@@ -102,14 +107,17 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     }
     function seriesFields(brand) {
       return '<fieldset class="series-brand" aria-label="ซีรีส์ ' + brand.label + '"><legend>' + brand.label + '</legend><div class="quantity-list">' +
-        brand.series.map((label, index) => quantityField(seriesKey(brand, index), label, brand.label + ' ' + label)).join('') + '</div></fieldset>'
+        brand.series.map((label, index) => {
+          const key = seriesKey(brand, index)
+          return quantityField(key, label, brand.label + ' ' + label, { value: monthlySeries[key], seriesTotal: true })
+        }).join('') + '</div></fieldset>'
     }
     content.innerHTML = '<div class="report-layout"><form class="report-entry">' +
         '<dl class="report-target"><dt>เป้า ' + period + ' (บาท)</dt><dd>' +
         (target == null ? 'ยังไม่ได้ตั้งเป้า' : money.format(target)) + '</dd></dl>' +
         '<p class="report-period-note empty" hidden>เพิ่มยอดสะสมถึงวันที่ 15 ในรายงานวันที่ 15 หรือ 16 เพื่อคำนวณยอด H2</p>' +
         brands.map(brandFields).join('') +
-        '<section class="report-counts" aria-labelledby="report-series-title"><h2 id="report-series-title">จำนวนเครื่องตามซีรีส์วันนี้</h2>' +
+        '<section class="report-counts" aria-labelledby="report-series-title"><h2 id="report-series-title">จำนวนเครื่องสะสมทั้งเดือนตามซีรีส์</h2>' +
         brands.map(seriesFields).join('') + '</section>' +
         '<section class="report-counts" aria-labelledby="report-models-title"><h2 id="report-models-title">จำนวนเครื่องตามรุ่นวันนี้</h2>' +
         '<div class="quantity-list">' + models.map((label, index) => quantityField(modelKey(index), label, label)).join('') + '</div></section>' +
@@ -125,8 +133,11 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
   function latestReportEntries() {
     const latestByPerson = new Map()
     for (const [key, entry] of Object.entries(records())) {
-      const latest = latestByPerson.get(entry.id)
-      if (!latest || entry.date > latest[1].date) latestByPerson.set(entry.id, [key, entry])
+      const latest = latestByPerson.get(entry.id)?.[1]
+      const saveOrder = (entry.savedRevision ?? 0) - (latest?.savedRevision ?? 0)
+      if (!latest || saveOrder > 0 || (saveOrder === 0 && entry.date > latest.date)) {
+        latestByPerson.set(entry.id, [key, entry])
+      }
     }
     return Array.from(latestByPerson.values()).sort(([, a], [, b]) => a.label.localeCompare(b.label, 'th'))
   }

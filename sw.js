@@ -1,5 +1,5 @@
 // Update this when publishing changes to the offline app files.
-const release = '20261203-10'
+const release = '20261203-11'
 const scope = new URL(self.registration.scope)
 const index = new URL('index.html', scope).href
 const cachePrefix = 'vivo-pc-area:' + scope.pathname + ':'
