@@ -45,6 +45,7 @@ let dragId = ''
 let mapData = []
 let mapReady = false
 let lastProfileButton
+const targetPeriods = ['Monthly', 'H1', 'H2']
 const salesView = {
   month: bangkokToday().slice(0, 7), period: 'H1', person: '',
 }
@@ -513,7 +514,7 @@ function salesTotals(values) {
   ).join('') + '</dl>'
 }
 
-function renderSales() {
+function renderSales(formValues) {
   const { month, period } = salesView
   if (!draft.people.some(person => person.id === salesView.person)) salesView.person = draft.people[0]?.id ?? ''
   const id = salesView.person
@@ -528,8 +529,13 @@ function renderSales() {
       const label = nickname || String(person.employeeCode ?? '').trim() || 'ยังไม่ระบุชื่อเล่น'
       return [person.id, [label, storeLine(person, ' ')].filter(Boolean).join(' · ')]
     }), id) + '</select>') : ''
-  const entry = field('เป้ารายพนักงาน (บาท)', '<input name="target" type="number" min="0" step=".01" value="' +
-    (target ?? '') + '" inputmode="decimal">')
+  const entries = targetPeriods.map(targetPeriod => {
+    const value = formValues?.get(targetPeriod) ?? draft.personTargets[saleKey(id, month, targetPeriod)]
+    const label = targetPeriod === 'Monthly' ? 'เป้าทั้งเดือน' : 'เป้า ' + periodLabels[targetPeriod]
+    return field(label + ' (บาท)',
+      '<input name="' + targetPeriod + '" type="number" min="0" step=".01" value="' + escaped(value) +
+      '" inputmode="decimal">', targetPeriod === 'Monthly')
+  }).join('')
   sales.innerHTML = '<div class="sales-head"><div class="periods" role="group" aria-label="รอบยอดขาย">' + Object.entries(periodLabels).map(([value, label]) =>
     '<button class="secondary" data-period="' + value + '" aria-pressed="' + (period === value) + '">' + label + '</button>',
   ).join('') + '</div></div><div class="form-grid sales-form">' + config +
@@ -538,7 +544,7 @@ function renderSales() {
       ...Object.fromEntries(Object.entries(figures).map(([name, value]) => [saleFields[name], value])),
       ...metrics(figures, baseline, target),
     }) +
-      '<form class="sales-form"><div class="form-grid">' + entry +
+      '<form class="sales-form"><div class="form-grid">' + entries +
       '</div><div class="form-actions"><button class="primary" type="submit">ใช้การแก้ไข</button></div></form></div>' :
       '<p class="empty">ลงทะเบียนพนักงานก่อนตั้งเป้า</p>')
 }
@@ -546,8 +552,9 @@ function renderSales() {
 sales.addEventListener('click', event => {
   const period = event.target.closest('[data-period]')?.dataset.period
   if (!period || period === salesView.period) return
+  const form = sales.querySelector('form')
   salesView.period = period
-  renderSales()
+  renderSales(form ? new FormData(form) : undefined)
   sales.querySelector('[data-period="' + period + '"]')?.focus()
 })
 sales.addEventListener('change', event => {
@@ -557,14 +564,29 @@ sales.addEventListener('change', event => {
   renderSales()
   sales.querySelector('#' + event.target.id)?.focus()
 })
+sales.addEventListener('input', ({ target }) => {
+  const { form, name, valueAsNumber } = target
+  if (!form || !targetPeriods.includes(name) || !target.value || !target.validity.valid) return
+  const cents = Math.round(valueAsNumber * 100)
+  if (name === 'Monthly') {
+    const firstHalf = Math.floor(cents / 2)
+    form.elements.H1.value = firstHalf / 100
+    form.elements.H2.value = (cents - firstHalf) / 100
+  } else {
+    form.elements.Monthly.value = (cents * 2) / 100
+  }
+})
+
 sales.addEventListener('submit', event => {
   event.preventDefault()
   if (saving) return
-  const { month, period } = salesView
-  const target = new FormData(event.target).get('target')
-  const key = saleKey(salesView.person, month, period)
-  if (target === '') delete draft.personTargets[key]
-  else draft.personTargets[key] = Number(target)
+  const values = new FormData(event.target)
+  for (const targetPeriod of targetPeriods) {
+    const value = values.get(targetPeriod)
+    const key = saleKey(salesView.person, salesView.month, targetPeriod)
+    if (value === '') delete draft.personTargets[key]
+    else draft.personTargets[key] = Number(value)
+  }
   changes(true)
   renderSales()
 })
