@@ -2,7 +2,7 @@ import { saleKey } from './model.js'
 import {
   bangkokToday, dailyBenchmark, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
-} from './report-data.js?v=20261203-11'
+} from './report-data.js?v=20261203-13'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 

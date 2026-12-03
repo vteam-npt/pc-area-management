@@ -4,16 +4,26 @@ export const brands = [
 ]
 
 export const models = [
-  'V80lite 6+128', 'V80lite 6+256', 'Reno16F', 'Reno16 g',
-  'Reno16Pro', 'Find x10', 'Find x10 pro (512)', 'Find X10 Pro max (512)',
+  { key: 'model-0', label: 'V80lite 6+128' },
+  { key: 'model-1', label: 'V80lite 6+256' },
+  { key: 'model-v80-8-128', label: 'V80 8+128' },
+  { key: 'model-v80-8-256', label: 'V80 8+256' },
+  { key: 'model-v80-8-512', label: 'V80 8+512' },
+  { key: 'model-v80-fe-6-256', label: 'V80 FE 6+256' },
+  { key: 'model-2', label: 'Reno16F' },
+  { key: 'model-3', label: 'Reno16 g' },
+  { key: 'model-4', label: 'Reno16Pro' },
+  { key: 'model-5', label: 'Find x10' },
+  { key: 'model-6', label: 'Find x10 pro (512)' },
+  { key: 'model-7', label: 'Find X10 Pro max (512)' },
 ]
 
 export const seriesKey = (brand, index) => brand.key + '-series-' + index
-export const modelKey = index => 'model-' + index
 export const dayKey = (id, date) => JSON.stringify([id, date])
-const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const signedMoney = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0, signDisplay: 'exceptZero' })
 const baht = number => Math.round(number * 100) / 100
-const signed = number => number == null ? '—' : (number > 0 ? '+' : '') + money.format(number)
+const signed = number => number == null ? '—' : signedMoney.format(number)
 const count = (day, key) => day.values[key] ?? 0
 const dayNumber = date => Number(date.slice(-2))
 
@@ -70,9 +80,9 @@ function reportTimeline(records, input) {
   return salesBalances([...earlier, input])
 }
 
-function monthlySeriesTotal(timeline, key) {
+function monthlyCount(timeline, key, totalsField) {
   return timeline.reduce((total, row) => {
-    const monthly = row.seriesMonthTotals?.[key]
+    const monthly = row[totalsField]?.[key]
     const daily = row.values[key]
     if (monthly != null) return monthly
     return daily == null ? total : (total ?? 0) + daily
@@ -83,9 +93,12 @@ export function reportDayBalances(records, input) {
   const timeline = reportTimeline(records, input)
   const seriesMonthTotals = Object.fromEntries(brands.flatMap(brand => brand.series.map((_, index) => {
     const key = seriesKey(brand, index)
-    return [key, monthlySeriesTotal(timeline, key)]
+    return [key, monthlyCount(timeline, key, 'seriesMonthTotals')]
   })))
-  return { ...timeline.at(-1), seriesMonthTotals, progress: periodProgress(timeline, input.date) }
+  const modelMonthTotals = Object.fromEntries(models.map(({ key }) => [
+    key, monthlyCount(timeline, key, 'modelMonthTotals'),
+  ]))
+  return { ...timeline.at(-1), seriesMonthTotals, modelMonthTotals, progress: periodProgress(timeline, input.date) }
 }
 
 function halfBoundary(timeline, key) {
@@ -141,6 +154,7 @@ export function periodPaceDifference(average, date, done) {
 
 export function reportText(records, input) {
   const month = reportTimeline(records, input)
+  const earlier = month.slice(0, -1)
   const { done, recorded } = periodProgress(month, input.date)
   const average = dailyBenchmark(input.target)
   const dailyDifference = periodPaceDifference(average, input.date, recorded ? done : null)
@@ -157,11 +171,13 @@ export function reportText(records, input) {
       return label + ' : ' + count(input, units) + '/' + unitsTotal + '/' + money.format(total ?? 0)
     }),
     ...brands.map(brand => brand.series.join('/') + ' : ' +
-      brand.series.map((_, index) => monthlySeriesTotal(month, seriesKey(brand, index)) ?? 0).join('/'),
+      brand.series.map((_, index) => monthlyCount(month, seriesKey(brand, index), 'seriesMonthTotals') ?? 0).join('/'),
     ),
-    ...models.map((label, index) => {
-      const key = modelKey(index)
-      return label + ' = ' + count(input, key) + '/' + sum(month, key)
+    ...models.map(({ key, label }) => {
+      const prior = monthlyCount(earlier, key, 'modelMonthTotals') ?? 0
+      const monthly = input.modelMonthTotals?.[key]
+      const daily = monthly == null ? count(input, key) : Math.max(0, monthly - prior)
+      return label + ' = ' + daily + '/' + (monthly ?? prior + daily)
     }),
   ]
   return [input.label, ...outputs].join('\n')
