@@ -63,6 +63,9 @@
 .copy-fallback { width: 100%; min-height: 110px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--inset); color: var(--ink) }
 .copy-feedback:not(:empty) { color: var(--muted); font-size: 13px }
 
+.dashboard-card-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; justify-content: space-between }
+.dashboard-card-heading h2 { scroll-margin-top: calc(var(--bar-height) + 16px) }
+.dashboard-card-heading p { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(105px,100%),1fr)); gap: 7px; margin: 12px 0 15px }
 .dashboard-kpis > div { min-width: 0; border: 1px solid var(--line); padding: 9px; border-radius: 8px }
 .dashboard-kpis dt { color: var(--muted); font-size: 12px }

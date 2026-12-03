@@ -19,7 +19,10 @@ function rowsForMonth(data, date) {
 }
 
 function latestSavedDate(data) {
-  return Object.values(data.dailyReports).reduce((latest, row) => row.date > latest ? row.date : latest, '') || bangkokToday()
+  const activeIds = new Set(data.people.map(person => person.id))
+  return Object.values(data.dailyReports).reduce((latest, row) =>
+    activeIds.has(row.id) && row.date > latest ? row.date : latest, '',
+  ) || bangkokToday()
 }
 
 function chart(rows, date) {
@@ -68,19 +71,23 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
       checkpoints.push('ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(average - today.vivo.daily) + ' บาท')
     }
   }
-  if (oppo > vivo && rows.some(row => row.oppo.hasAmount) && rows.some(row => row.vivo.hasAmount)) {
+  if (oppo > vivo && rows.some(row => row.oppo.hasAmount)) {
     checkpoints.push('ยอดสะสมเดือนนี้ตามหลัง OPPO ' + money.format(oppo - vivo) + ' บาท')
   }
   const firstHalf = period === 'H2' && firstHalfTarget != null ? periodProgress(rows, date.slice(0, 7) + '-15') : null
   return {
     person, rows, done, target, period, checkpoints,
-    firstHalfShortfall: firstHalf?.recorded ? Math.max(0, firstHalfTarget - firstHalf.done) : 0,
+    firstHalf: firstHalf?.recorded ? {
+      done: firstHalf.done, target: firstHalfTarget, shortfall: Math.max(0, firstHalfTarget - firstHalf.done),
+    } : null,
     vivo, oppo,
   }
 }
 
+const needsFollowUp = item => item.checkpoints.length > 0 || item.firstHalf?.shortfall > 0
+
 export function createPerformanceDashboard({ panel, badges, getWorkspace, field, options, escaped }) {
-  const selected = { id: '', date: '' }
+  const selected = { id: '', date: '', firstHalf: false }
 
   function snapshot(date) {
     const data = getWorkspace()
@@ -93,16 +100,17 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     ))
   }
 
-  function followList(items, notes) {
-    return '<ul class="follow-list">' + items.map(item => '<li><button type="button" data-follow="' +
-      escaped(item.person.id) + '"' + (item.person.id === selected.id ? ' aria-current="true"' : '') + '><strong>' +
+  function followList(items, notes, activeId, firstHalf = false) {
+    return '<ul class="follow-list">' + items.map(item => '<li><button type="button" aria-controls="dashboard-sales" data-follow="' +
+      escaped(item.person.id) + '"' + (firstHalf ? ' data-first-half' : '') +
+      (item.person.id === activeId && firstHalf === selected.firstHalf ? ' aria-current="true"' : '') + '><strong>' +
       escaped(personReportLabel(item.person)) + '</strong>' + notes(item).map(note =>
         '<span>' + escaped(note) + '</span>',
       ).join('') + '</button></li>').join('') + '</ul>'
   }
 
   function refreshBadge() {
-    const count = snapshot(latestSavedDate(getWorkspace())).filter(item => item.checkpoints.length).length
+    const count = snapshot(latestSavedDate(getWorkspace())).filter(needsFollowUp).length
     for (const badge of badges) {
       badge.hidden = !count
       badge.textContent = count ? String(count) : ''
@@ -113,34 +121,48 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
   function show() {
     const date = selected.date || latestSavedDate(getWorkspace())
     const employees = snapshot(date)
-    const person = employees.find(item => item.person.id === selected.id) ?? employees[0]
-    if (person) selected.id = person.person.id
+    const person = employees.find(item => item.person.id === selected.id) ?? employees.reduce((latest, item) =>
+      (item.rows.at(-1)?.date ?? '') > (latest?.rows.at(-1)?.date ?? '') ? item : latest, null,
+    ) ?? employees[0]
+    const activeId = person?.person.id ?? ''
+    const firstHalf = selected.firstHalf ? person?.firstHalf : null
+    selected.firstHalf = Boolean(firstHalf)
+    const chartDate = firstHalf ? date.slice(0, 7) + '-15' : date
+    const chartRows = person?.rows.filter(row => row.date <= chartDate) ?? []
+    const figures = firstHalf ? [['ยอด H1', firstHalf.done], ['เป้า H1', firstHalf.target]] :
+      person ? [['vivo เดือนนี้', person.vivo], ['OPPO เดือนนี้', person.oppo],
+        ['ยอด ' + person.period, person.done], ['เป้า ' + person.period, person.target]] : []
     const follow = employees.filter(item => item.checkpoints.length)
-    const followH1 = employees.filter(item => item.firstHalfShortfall > 0)
+    const followH1 = employees.filter(item => item.firstHalf?.shortfall > 0)
+    const followCount = employees.filter(needsFollowUp).length
     panel.innerHTML = '<div class="report-toolbar">' +
       (person ? field('พนักงาน', '<select id="dashboard-person">' + options(
-        employees.map(item => [item.person.id, personReportLabel(item.person)]), selected.id,
+        employees.map(item => [item.person.id, personReportLabel(item.person)]), activeId,
       ) + '</select>') : '') +
       field('ข้อมูลถึงวันที่', '<input type="date" id="dashboard-date" required value="' + escaped(date) + '">') +
-      '</div><div class="dashboard-layout"><section class="dashboard-card"><h2>ยอดขายรายวัน</h2>' +
-      (person?.rows.length ? '<dl class="dashboard-kpis">' +
-        [['vivo เดือนนี้', person.vivo], ['OPPO เดือนนี้', person.oppo], ['ยอด ' + person.period, person.done], ['เป้า ' + person.period, person.target]]
-          .filter(([,value]) => value != null).map(([label, value]) =>
-            '<div><dt>' + label + '</dt><dd>' + money.format(value) + '</dd></div>',
-          ).join('') + '</dl>' +
-        '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' + chart(person.rows, date) +
+      '<button type="button" class="secondary" data-dashboard-latest>วันที่ล่าสุด</button></div>' +
+      '<div class="dashboard-layout"><section id="dashboard-sales" class="dashboard-card" aria-labelledby="dashboard-sales-title">' +
+      '<div class="dashboard-card-heading"><div><h2 id="dashboard-sales-title" tabindex="-1">' +
+      (firstHalf ? 'ยอดขาย H1' : 'ยอดขายรายวัน') + '</h2>' +
+      (person ? '<p>' + escaped(personReportLabel(person.person)) + ' · ถึง ' + shortReportDate(chartDate) + '</p>' : '') +
+      '</div>' + (firstHalf ? '<button class="secondary" type="button" data-dashboard-month>ดูยอดเดือนนี้</button>' : '') + '</div>' +
+      (firstHalf || chartRows.length ? '<dl class="dashboard-kpis">' + figures.filter(([, value]) => value != null).map(([label, value]) =>
+        '<div><dt>' + label + '</dt><dd>' + money.format(value) + '</dd></div>',
+      ).join('') + '</dl>' : '') +
+      (chartRows.length ? '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' + chart(chartRows, chartDate) +
         '<details class="dashboard-values"><summary>ดูตัวเลขรายวัน</summary><table><thead>' +
         '<tr><th scope="col">วันที่</th><th scope="col">vivo (บาท)</th><th scope="col">OPPO (บาท)</th></tr>' +
-        '</thead><tbody>' + person.rows.map(row => '<tr><td>' + shortReportDate(row.date) + '</td>' +
+        '</thead><tbody>' + chartRows.map(row => '<tr><td>' + shortReportDate(row.date) + '</td>' +
           ['vivo','oppo'].map(brand =>
             '<td>' + (row[brand].daily != null ? money.format(row[brand].daily) : '—') + '</td>',
           ).join('') + '</tr>',
-        ).join('') + '</tbody></table></details>' : '<p class="empty">ยังไม่มีรายงานถึงวันที่เลือก</p>') +
+        ).join('') + '</tbody></table></details>' : '<p class="empty">' +
+        (firstHalf ? 'ยังไม่มีรายงานรายวันใน H1' : 'ยังไม่มีรายงานถึงวันที่เลือก') + '</p>') +
       '</section><section class="dashboard-card"><div class="section-head"><h2>แจ้งเตือน</h2><span class="count">' +
-      follow.length + '</span></div>' + (follow.length ? followList(follow, item => item.checkpoints) :
-        '<p class="empty">ยังไม่มีรายการที่ต้องติดตาม</p>') +
+      followCount + '</span></div>' + (follow.length ? followList(follow, item => item.checkpoints, activeId) : '') +
+      (followCount ? '' : '<p class="empty">ยังไม่มีรายการที่ต้องติดตาม</p>') +
       (followH1.length ? '<div class="follow-history"><h3>ติดตามจาก H1</h3>' + followList(followH1, item =>
-        ['ยอด H1 ต่ำกว่าเป้า ' + money.format(item.firstHalfShortfall) + ' บาท']) + '</div>' : '') + '</section></div>'
+        ['ยอด H1 ต่ำกว่าเป้า ' + money.format(item.firstHalf.shortfall) + ' บาท'], activeId, true) + '</div>' : '') + '</section></div>'
   }
 
   panel.addEventListener('change', event => {
@@ -148,15 +170,24 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     if (id === 'dashboard-person') selected.id = value
     else if (id === 'dashboard-date' && value && validity.valid) selected.date = value
     else return
+    selected.firstHalf = false
     show()
     panel.querySelector('#' + id)?.focus()
   })
   panel.addEventListener('click', event => {
+    if (event.target.closest('[data-dashboard-latest]')) {
+      selected.date = ''
+      selected.firstHalf = false
+      show()
+      panel.querySelector('[data-dashboard-latest]').focus()
+      return
+    }
     const button = event.target.closest('[data-follow]')
-    if (!button) return
-    selected.id = button.dataset.follow
+    if (button) selected.id = button.dataset.follow
+    else if (!event.target.closest('[data-dashboard-month]')) return
+    selected.firstHalf = button?.hasAttribute('data-first-half') ?? false
     show()
-    panel.querySelector('#dashboard-person')?.focus()
+    panel.querySelector('#dashboard-sales-title').focus()
   })
 
   return { show, refreshBadge }
