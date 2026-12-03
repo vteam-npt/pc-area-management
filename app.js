@@ -573,6 +573,8 @@ sales.addEventListener('input', ({ target }) => {
     form.elements.H1.value = firstHalf / 100
     form.elements.H2.value = (cents - firstHalf) / 100
   } else {
+    const otherHalf = name === 'H1' ? 'H2' : 'H1'
+    form.elements[otherHalf].value = cents / 100
     form.elements.Monthly.value = (cents * 2) / 100
   }
 })
