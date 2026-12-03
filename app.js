@@ -46,7 +46,7 @@ let mapData = []
 let mapReady = false
 let lastProfileButton
 const salesView = {
-  month: bangkokToday().slice(0, 7), period: 'H1', person: '', mode: 'person',
+  month: bangkokToday().slice(0, 7), period: 'H1', person: '',
 }
 
 function alertStatus(message) {
@@ -189,7 +189,11 @@ function selectArea(id) {
   renderRoster(Boolean(id))
 }
 
-const storeLine = person => [person.store, person.code].filter(Boolean).join(' · ')
+function storeLine(person, separator = ' · ') {
+  const store = String(person.store ?? '').trim()
+  const code = String(person.code ?? '').trim()
+  return store.split(/\s+/).at(-1) === code ? store : [store, code].filter(Boolean).join(separator)
+}
 
 function renderRoster(animate = false) {
   const query = search.value.trim().toLocaleLowerCase('th-TH')
@@ -211,34 +215,36 @@ function renderRoster(animate = false) {
   mapPeople.hidden = !onMap.length
   mapPeople.innerHTML = onMap.map((person, index) => {
     const label = escaped(person.nickname || person.name)
+    const [initial = ''] = String(person.store ?? '').trim()
+    const store = storeLine(person)
+    const shortStore = [initial.toUpperCase(), String(person.code ?? '').trim()].filter(Boolean).join(' ')
     return '<button draggable="true" class="map-person" data-person="' + escaped(person.id) + '" aria-label="เปิดข้อมูล ' +
-      label + '" title="' + label + '"><span class="map-person-content' +
+      label + '" title="' + label + (store ? ' · ' + escaped(store) : '') + '"' +
+      (store ? ' aria-description="' + escaped(store) + '"' : '') + '><span class="map-person-content' +
       (animate ? ' person-tile' : '') + '" style="--delay:' + (80 + index * 12) + 'ms">' +
       '<span class="portrait-ring">' + avatar(person) + '</span><span class="map-person-name">' +
-      label + '</span></span></button>'
+      label + '</span>' + (shortStore ? '<span class="map-person-store">' + escaped(shortStore) + '</span>' : '') + '</span></button>'
   }).join('')
 }
 
 function updateNavigation() {
   sideNav.querySelectorAll('button').forEach(button => {
-    const { view: page, salesMode } = button.dataset
-    const active = page === view && (view !== 'sales' || salesMode === salesView.mode)
+    const active = button.dataset.view === view
     if (active) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   })
 }
 
-function setView(next, mode = salesView.mode) {
-  if (!draft || (next === view && (next !== 'sales' || mode === salesView.mode))) return
+function setView(next) {
+  if (!draft || next === view) return
   view = next
   const showMap = view === 'map'
   const showSales = view === 'sales'
-  if (showSales) salesView.mode = mode
   const showReports = view === 'reports'
   const showDashboard = view === 'dashboard'
   $('h1').textContent = {
     map: 'พื้นที่ดูแล', staff: 'พนักงาน', reports: 'สรุปรายวัน', dashboard: 'แดชบอร์ด',
-    sales: mode === 'target' ? 'เป้ารายพนักงาน' : 'ยอดขายรายพนักงาน',
+    sales: 'เป้ารายพนักงาน',
   }[view]
   mapView.hidden = !showMap
   roster.hidden = view !== 'staff'
@@ -508,36 +514,33 @@ function salesTotals(values) {
 }
 
 function renderSales() {
-  const { month, period, mode } = salesView
+  const { month, period } = salesView
   if (!draft.people.some(person => person.id === salesView.person)) salesView.person = draft.people[0]?.id ?? ''
-  const isTarget = mode === 'target'
   const id = salesView.person
   const previous = previousPeriod(month, period)
   const key = saleKey(id, month, period)
-  const fromReports = reportSales(draft.dailyReports, id, month, period)
-  const figures = fromReports ?? getSales(draft, id, month, period)
+  const figures = reportSales(draft.dailyReports, id, month, period) ?? getSales(draft, id, month, period)
   const baseline = reportSales(draft.dailyReports, id, ...previous) ?? getSales(draft, id, ...previous)
-  const input = (key, value, step) => '<input name="' + key + '" type="number" min="0" step="' +
-    step + '" value="' + (value ?? '') + '" inputmode="' + (step === '1' ? 'numeric' : 'decimal') + '">'
+  const target = draft.personTargets[key]
   const config = id ? field('พนักงาน', '<select id="sales-id">' +
-    options(draft.people.map(person => [person.id, person.name]), id) + '</select>') : ''
-  const entry = isTarget ? field('เป้ารายพนักงาน (บาท)', input('target', draft.personTargets[key], '.01')) :
-    Object.entries(saleFields).map(([fieldKey, label]) =>
-      field(label, input(fieldKey, figures[fieldKey], fieldKey.endsWith('Units') ? '1' : '.01')),
-    ).join('')
-  const results = metrics(figures, baseline, draft.personTargets[key])
-  const viewOnly = !isTarget && (period === 'Monthly' || fromReports)
+    options(draft.people.map(person => {
+      const nickname = String(person.nickname ?? '').trim()
+      const label = nickname || String(person.employeeCode ?? '').trim() || 'ยังไม่ระบุชื่อเล่น'
+      return [person.id, [label, storeLine(person, ' ')].filter(Boolean).join(' · ')]
+    }), id) + '</select>') : ''
+  const entry = field('เป้ารายพนักงาน (บาท)', '<input name="target" type="number" min="0" step=".01" value="' +
+    (target ?? '') + '" inputmode="decimal">')
   sales.innerHTML = '<div class="sales-head"><div class="periods" role="group" aria-label="รอบยอดขาย">' + Object.entries(periodLabels).map(([value, label]) =>
     '<button class="secondary" data-period="' + value + '" aria-pressed="' + (period === value) + '">' + label + '</button>',
   ).join('') + '</div></div><div class="form-grid sales-form">' + config +
     field('เดือน', '<input id="month" type="month" value="' + month + '">') + '</div>' +
     (id ? '<div class="sales-body">' + salesTotals({
-      ...((isTarget || viewOnly) ? Object.fromEntries(Object.entries(figures).map(([name, value]) => [saleFields[name], value])) : {}),
-      ...results,
-    }) + (viewOnly ? '<p class="empty">' + (fromReports ? 'ยอดจากรายงานในเมนู Excel' : 'ยอดทั้งเดือนรวมจาก H1 และ H2') + '</p>' :
+      ...Object.fromEntries(Object.entries(figures).map(([name, value]) => [saleFields[name], value])),
+      ...metrics(figures, baseline, target),
+    }) +
       '<form class="sales-form"><div class="form-grid">' + entry +
-      '</div><div class="form-actions"><button class="primary" type="submit">ใช้การแก้ไข</button></div></form>') + '</div>' :
-      '<p class="empty">' + 'ลงทะเบียนพนักงานก่อนกรอกยอดขายหรือตั้งเป้า' + '</p>')
+      '</div><div class="form-actions"><button class="primary" type="submit">ใช้การแก้ไข</button></div></form></div>' :
+      '<p class="empty">ลงทะเบียนพนักงานก่อนตั้งเป้า</p>')
 }
 
 sales.addEventListener('click', event => {
@@ -557,17 +560,11 @@ sales.addEventListener('change', event => {
 sales.addEventListener('submit', event => {
   event.preventDefault()
   if (saving) return
-  const { mode, month, period } = salesView
-  const values = new FormData(event.target)
+  const { month, period } = salesView
+  const target = new FormData(event.target).get('target')
   const key = saleKey(salesView.person, month, period)
-  if (mode === 'target') {
-    if (values.get('target') === '') delete draft.personTargets[key]
-    else draft.personTargets[key] = Number(values.get('target'))
-  } else {
-    draft.sales[key] = Object.fromEntries(Array.from(values).flatMap(([name, amount]) =>
-      amount === '' ? [] : [[name, Number(amount)]],
-    ))
-  }
+  if (target === '') delete draft.personTargets[key]
+  else draft.personTargets[key] = Number(target)
   changes(true)
   renderSales()
 })
@@ -645,8 +642,8 @@ function setupNavigation() {
   sideNav.addEventListener('click', event => {
     const button = event.target.closest('button')
     if (!draft || !button) return
-    const { view: page, salesMode } = button.dataset
-    setView(page, salesMode)
+    const page = button.dataset.view
+    setView(page)
     if (page === 'map') selectArea('')
     window.scrollTo(0, 0)
     if (drawer.open) {

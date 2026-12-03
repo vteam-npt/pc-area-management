@@ -7,7 +7,7 @@
   <title>vivo · จัดการพื้นที่ PC</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./app-icon-180.png">
-  <link rel="stylesheet" href="./style.css?v=20261203-6">
+  <link rel="stylesheet" href="./style.css?v=20261203-8">
   <link rel="stylesheet" href="./report.css">
 </head>
 <body>
@@ -28,8 +28,7 @@
       <div class="nav-group">
         <p class="nav-heading" id="sales-menu-title">ยอดขาย</p>
         <div class="nav-children" role="group" aria-labelledby="sales-menu-title">
-          <button data-view="sales" data-sales-mode="person">รายพนักงาน</button>
-          <button data-view="sales" data-sales-mode="target">เป้ารายพนักงาน</button>
+          <button data-view="sales">เป้ารายพนักงาน</button>
         </div>
       </div>
       <div class="nav-group">
@@ -96,7 +95,7 @@
   </dialog>
   <dialog id="person" aria-labelledby="person-heading"></dialog>
   <dialog id="report-history" aria-labelledby="report-history-title"></dialog>
-  <script type="module" src="./app.js?v=20261203-6"></script>
+  <script type="module" src="./app.js?v=20261203-8"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
