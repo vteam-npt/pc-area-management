@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d101b">
   <title>vivo · จัดการพื้นที่ PC</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./app-icon-180.png">
   <link rel="stylesheet" href="./style.css?v=20261203-6">
   <link rel="stylesheet" href="./report.css">
 </head>
@@ -95,5 +97,13 @@
   <dialog id="person" aria-labelledby="person-heading"></dialog>
   <dialog id="report-history" aria-labelledby="report-history-title"></dialog>
   <script type="module" src="./app.js?v=20261203-6"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .catch(error => console.error('เปิดโหมดออฟไลน์ไม่สำเร็จ', error))
+      }, { once: true })
+    }
+  </script>
 </body>
 </html>
