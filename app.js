@@ -2,7 +2,7 @@ import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261204-16'
-import { createReportPanel } from './report-panel.js?v=20261204-20'
+import { createReportPanel } from './report-panel.js?v=20261204-21'
 import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-19'
 
 const $ = selector => document.querySelector(selector)
@@ -813,10 +813,10 @@ async function deleteReports(keys) {
 }
 
 const reports = createReportPanel({
-  panel: reportPanel, history: $('#report-history'), areaReports: $('#area-reports'), getWorkspace: () => draft,
+  panel: reportPanel, history: $('#report-history'), getWorkspace: () => draft,
   getReports: () => saved.dailyReports,
   getTarget: (id, month, period) => saved.personTargets[saleKey(id, month, period)] ?? null,
-  commit: commitReport, remove: deleteReports, notify: alertStatus, field, options, escaped,
+  commit: commitReport, remove: deleteReports, notify: alertStatus, field, options, escaped, avatar,
 })
 const dashboard = createPerformanceDashboard({
   panel: dashboardPanel, badges: [$('#dashboard-count'), $('#mobile-alert-count')], getWorkspace: () => saved, field, options, escaped,

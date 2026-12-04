@@ -6,8 +6,9 @@ import {
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
-export function createReportPanel({ panel, history, areaReports, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options }) {
+export function createReportPanel({ panel, history, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options, avatar }) {
   const selection = { id: '', date: bangkokToday() }
+  const summarySelection = { area: '', id: '', date: '' }
   const checked = new Set()
   let writing = false
 
@@ -53,10 +54,35 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
     panel.querySelector('.report-period-note').hidden = record.targetPeriod !== 'H2' || balances.progress.done != null
   }
 
-  function refreshSummary() {
-    const summary = panel.querySelector('.report-preview')
-    if (!summary) return
-    summary.textContent = summaryText(activePerson(), selection.date, getReports())
+  function refreshSummary(animate = false) {
+    const output = panel.querySelector('.report-output')
+    if (!output) return
+    const { area, id } = summarySelection
+    const person = area ? getWorkspace().people.find(person => person.areaId === area && person.id === id) : activePerson()
+    const reports = getReports()
+    const personReports = area && person ? Object.values(reports).filter(entry => entry.id === person.id) : []
+    const latest = personReports.reduce((latest, entry) => entry.date > latest ? entry.date : latest, '')
+    const date = summarySelection.date || latest || selection.date
+    const hasReport = personReports.some(entry => entry.date.startsWith(date.slice(0, 7)) && entry.date <= date)
+    const text = person && (!area || hasReport) ? summaryText(person, date, reports) : ''
+    const dateField = output.querySelector('.report-summary-date')
+    dateField.hidden = !area || !person
+    dateField.querySelector('input').value = date
+    const status = output.querySelector('.report-summary-status')
+    status.hidden = !area
+    status.textContent = !person ? '' :
+      (latest ? 'อัปเดตล่าสุด ' + shortReportDate(latest) : 'ยังไม่มีรายงานที่บันทึก') +
+      (latest && !reports[dayKey(person.id, date)] ? ' · ยังไม่มีรายงานวันที่เลือก' : '')
+    const preview = output.querySelector('.report-preview')
+    preview.hidden = !text
+    if (preview.textContent !== text) output.querySelector('.copy-fallback')?.remove()
+    preview.textContent = text
+    output.querySelector('[data-copy-report]').disabled = !text
+    if (text && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      preview.getAnimations().forEach(animation => animation.cancel())
+      preview.animate([{ opacity: .2, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 175, easing: 'ease-out' })
+    }
   }
 
   function summaryText(person, date, reports) {
@@ -144,54 +170,38 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
         '<div class="form-actions">' +
         (existing ? '<button class="secondary danger" type="button" data-delete-report>ลบรายงานนี้</button>' : '') +
         '<button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
-        '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
-        '<div class="report-output-actions"><button class="secondary" type="button" data-area-reports aria-haspopup="dialog">เลือกเขต</button>' +
-        '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div></div>' +
-        '<pre class="report-preview" tabindex="0"></pre></div></div>'
+        '<section class="report-output" aria-labelledby="report-output-title"><div class="report-output-head"><h2 id="report-output-title">ข้อความสรุป</h2>' +
+        '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
+        '<nav class="area-list report-summary-areas" aria-label="เลือกเขตสำหรับข้อความสรุป">' + areas.map(({ id, name, color }) =>
+          '<button type="button" data-report-area="' + id + '" aria-pressed="' + (id === summarySelection.area) +
+          '" style="--area-color:' + color + '"><span class="area-dot" aria-hidden="true"></span>' + name + '</button>',
+        ).join('') + '</nav><div class="report-summary-people" role="group" aria-label="พนักงานในเขต" hidden></div>' +
+        '<div class="report-summary-date" hidden>' + field('วันที่รายงาน', '<input id="report-summary-date" type="date" required>') + '</div>' +
+        '<p class="report-summary-status" aria-live="polite" hidden></p>' +
+        '<pre class="report-preview" tabindex="0"></pre></section></div>'
     refreshFormBalances()
+    renderSummaryPeople()
     refreshSummary()
   }
 
-  function showAreaReports() {
-    areaReports.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="area-reports-title">ข้อความสรุปตามเขต</h2>' +
-      '<button type="button" class="close" aria-label="ปิดข้อความสรุปตามเขต">×</button></div>' +
-      '<div class="form-grid">' + field('เขต', '<select id="area-reports-area" autofocus>' +
-        options([['', 'เลือกเขต'], ...areas.map(({ id, name }) => [id, name])], activePerson().areaId ?? '') + '</select>') +
-      field('วันที่', '<input id="area-reports-date" type="date" required value="' + escaped(selection.date) + '">') +
-      '</div><div class="area-reports-list"></div></div>'
-    renderAreaPeople()
-    areaReports.showModal()
-  }
-
-  function renderAreaPeople() {
-    const list = areaReports.querySelector('.area-reports-list')
-    const area = areaReports.querySelector('#area-reports-area').value
-    const date = areaReports.querySelector('#area-reports-date').value
-    const openId = list.querySelector('details[open]')?.dataset.person
-    const people = getWorkspace().people.filter(person => person.areaId === area)
-      .sort((a, b) => personReportLabel(a).localeCompare(personReportLabel(b), 'th', { numeric: true }))
-    if (!area || !people.length) {
-      list.innerHTML = '<p class="empty">' + (area ? 'ยังไม่มีพนักงานในเขตนี้' : 'เลือกเขตเพื่อดูรายชื่อพนักงาน') + '</p>'
+  function renderSummaryPeople(animate = false) {
+    const list = panel.querySelector('.report-summary-people')
+    const { area, id } = summarySelection
+    list.hidden = !area
+    if (!area) {
+      list.replaceChildren()
       return
     }
-    const reports = getReports()
-    const month = date.slice(0, 7)
-    const latest = new Map()
-    for (const entry of Object.values(reports)) {
-      if (entry.date.startsWith(month) && entry.date <= date && entry.date > (latest.get(entry.id) ?? '')) {
-        latest.set(entry.id, entry.date)
-      }
-    }
-    list.innerHTML = people.map(person => {
-      const latestDate = latest.get(person.id)
-      return '<details class="area-report-person" name="area-report-person" data-person="' + escaped(person.id) + '"' +
-        (person.id === openId ? ' open' : '') + '><summary>' + escaped(personReportLabel(person)) + '</summary>' +
-        (latestDate ? (latestDate === date ? '' : '<p class="area-report-note">ยังไม่มีรายงานวันที่เลือก · รายงานล่าสุด ' + shortReportDate(latestDate) + '</p>') +
-          '<pre tabindex="0">' + escaped(summaryText(person, date, reports)) + '</pre>' +
-          '<div class="form-actions"><span class="copy-feedback" role="status"></span>' +
-          '<button class="secondary" type="button" data-copy-area-report>คัดลอก</button></div>' :
-          '<p class="empty">ยังไม่มีรายงานในเดือนนี้ถึงวันที่เลือก</p>') + '</details>'
-    }).join('')
+    const people = getWorkspace().people.filter(person => person.areaId === area)
+      .sort((a, b) => personReportLabel(a).localeCompare(personReportLabel(b), 'th', { numeric: true }))
+    list.innerHTML = people.map((person, index) => {
+      const label = escaped(personReportLabel(person))
+      return '<button type="button" class="report-summary-person' + (animate ? ' entering' : '') +
+        '" data-report-portrait="' + escaped(person.id) + '" aria-pressed="' + (person.id === id) +
+        '" aria-label="' + label + '" title="' + label + '" style="--delay:' + Math.min(index, 8) * 18 + 'ms">' +
+        '<span class="portrait-ring">' + avatar(person) + '</span><span class="report-summary-name">' +
+        escaped(person.nickname || person.name) + '</span></button>'
+    }).join('') || '<p class="empty">ยังไม่มีพนักงานในเขตนี้</p>'
   }
 
   function latestReportEntries() {
@@ -303,7 +313,10 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
     panel.querySelector('#report-person')?.focus()
   })
   panel.addEventListener('input', ({ target }) => {
-    if (target.form) refreshFormBalances()
+    if (target.id === 'report-summary-date' && target.validity.valid) {
+      summarySelection.date = target.value
+      refreshSummary(true)
+    } else if (target.form) refreshFormBalances()
     else updateReportDate(target)
   })
   panel.addEventListener('click', event => {
@@ -319,7 +332,25 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
       renderHistory()
       history.showModal()
     }
-    if (!writing && event.target.closest('[data-area-reports]')) showAreaReports()
+    const areaButton = event.target.closest('[data-report-area]')
+    if (areaButton) {
+      summarySelection.area = areaButton.dataset.reportArea === summarySelection.area ? '' : areaButton.dataset.reportArea
+      summarySelection.id = summarySelection.date = ''
+      for (const button of panel.querySelectorAll('[data-report-area]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.reportArea === summarySelection.area))
+      }
+      renderSummaryPeople(true)
+      refreshSummary(true)
+    }
+    const portrait = event.target.closest('[data-report-portrait]')
+    if (portrait) {
+      summarySelection.id = portrait.dataset.reportPortrait
+      summarySelection.date = ''
+      for (const button of panel.querySelectorAll('[data-report-portrait]')) {
+        button.setAttribute('aria-pressed', String(button === portrait))
+      }
+      refreshSummary(true)
+    }
     const deleteButton = event.target.closest('[data-delete-report]')
     if (deleteButton) void deleteReports(new Set([dayKey(selection.id, selection.date)]), deleteButton)
     if (event.target.closest('[data-copy-report]')) {
@@ -345,18 +376,6 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
     } finally {
       writing = false
       submit.disabled = false
-    }
-  })
-  areaReports.addEventListener('input', ({ target }) => {
-    if (target.id === 'area-reports-area' || (target.id === 'area-reports-date' && target.validity.valid)) renderAreaPeople()
-  })
-  areaReports.addEventListener('close', () => panel.querySelector('[data-area-reports]')?.focus())
-  areaReports.addEventListener('click', event => {
-    if (event.target === areaReports || event.target.closest('.close')) areaReports.close()
-    const button = event.target.closest('[data-copy-area-report]')
-    if (button) {
-      const person = button.closest('.area-report-person')
-      void copy(person.querySelector('pre').textContent, person)
     }
   })
   history.addEventListener('change', event => {
@@ -388,7 +407,10 @@ export function createReportPanel({ panel, history, areaReports, getWorkspace, g
     }
   })
   return {
-    selectPerson(id) { selection.id = id },
+    selectPerson(id) {
+      selection.id = id
+      summarySelection.area = summarySelection.id = summarySelection.date = ''
+    },
     show,
   }
 }
