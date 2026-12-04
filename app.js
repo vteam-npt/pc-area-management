@@ -1,9 +1,9 @@
 import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
-import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261204-16'
-import { createReportPanel } from './report-panel.js?v=20261204-22'
-import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-22'
+import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261204-23'
+import { createReportPanel } from './report-panel.js?v=20261204-23'
+import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-23'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('#person')

@@ -2,7 +2,7 @@ import { areas, saleKey } from './model.js'
 import {
   bangkokToday, brands, dailyBenchmark, dayTargetDifference, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
-} from './report-data.js?v=20261204-16'
+} from './report-data.js?v=20261204-23'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const formatMoney = value => value == null ? '—' : money.format(value)
@@ -74,17 +74,28 @@ function paceAdvice(target, done, date, period) {
     ' บาท/วัน ใน ' + (end - day) + ' วันที่เหลือของ ' + period
 }
 
+function periodReference(sourceDate, cutoff) {
+  const cutoffLabel = 'เทียบเป้าถึง ' + shortReportDate(cutoff)
+  if (!sourceDate) return cutoffLabel
+  const source = (sourceDate > cutoff ? 'ยอดยกมาจากรายงานวันที่ ' : 'รายงานวันที่ ') + shortReportDate(sourceDate)
+  return sourceDate === cutoff ? source : source + ' · ' + cutoffLabel
+}
+
 function summarizePerson(person, records, date, target, firstHalfTarget) {
   const rows = salesBalances(records)
   const today = rows.find(row => row.date === date)
-  const { period, done, recorded } = periodProgress(rows, date)
-  const oppo = rows.at(-1)?.oppo.total ?? null
-  const vivo = rows.at(-1)?.vivo.total ?? (oppo == null ? null : 0)
+  const { period, done, recorded, sourceDate } = periodProgress(rows, date)
+  const lastVivo = rows.findLast(row => row.vivo.hasAmount)
+  const lastOppo = rows.findLast(row => row.oppo.hasAmount)
+  const oppo = lastOppo?.oppo.total ?? null
+  const vivo = lastVivo?.vivo.total ?? (oppo == null ? null : 0)
   const checkpoints = []
   const average = dailyBenchmark(target)
   const paceDifference = periodPaceDifference(average, date, recorded ? done : null)
   if (paceDifference != null && paceDifference < 0) {
     checkpoints.push({
+      topic: 'เป้าสะสม ' + period,
+      reference: periodReference(sourceDate, date),
       reason: 'ยอดสะสมต่ำกว่าเป้าตามวัน ' + money.format(-paceDifference) + ' บาท',
       advice: paceAdvice(target, done, date, period),
     })
@@ -92,23 +103,33 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
   const dayDifference = dayTargetDifference(average, today)
   if (dayDifference != null && dayDifference < 0) {
     checkpoints.push({
+      topic: 'ยอดขายรายวัน',
+      reference: 'รายงานวันที่ ' + shortReportDate(today.date),
       reason: 'ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(-dayDifference) + ' บาท',
       advice: 'เช็กยอดระหว่างวันเทียบกับ ' + money.format(average) + ' บาท และติดตามลูกค้าที่ทดลองเครื่องแล้ว',
     })
   }
   if (oppo != null && oppo > vivo) {
+    const sameDate = lastVivo?.date === lastOppo.date
     checkpoints.push({
+      topic: 'เทียบยอดกับ OPPO',
+      reference: sameDate ? 'รายงาน vivo และ OPPO วันที่ ' + shortReportDate(lastOppo.date) :
+        (lastVivo ? 'vivo วันที่ ' + shortReportDate(lastVivo.date) : 'ยังไม่มีรายงานยอดเงิน vivo') +
+        ' · OPPO วันที่ ' + shortReportDate(lastOppo.date),
       reason: 'ยอดสะสมเดือนนี้ตามหลัง OPPO ' + money.format(oppo - vivo) + ' บาท',
-      advice: 'เช็กโปรและสต็อกรุ่นราคาใกล้กัน แล้วให้ลูกค้าลองเทียบจุดเด่น vivo ที่หน้าร้าน',
+      advice: sameDate ? 'เช็กโปรและสต็อกรุ่นราคาใกล้กัน แล้วให้ลูกค้าลองเทียบจุดเด่น vivo ที่หน้าร้าน' :
+        'อัปเดตยอดสะสม vivo และ OPPO ให้ถึงวันเดียวกันใน Excel แล้วเช็กส่วนต่างอีกครั้ง',
     })
   }
-  const firstHalf = period === 'H2' && firstHalfTarget != null ? periodProgress(rows, date.slice(0, 7) + '-15') : null
+  const h1Cutoff = date.slice(0, 7) + '-15'
+  const firstHalf = period === 'H2' && firstHalfTarget != null ? periodProgress(rows, h1Cutoff) : null
   return {
     person, rows, target, period, checkpoints, average,
     done: recorded ? done : null,
     daily: { vivo: today?.vivo.daily ?? null, oppo: today?.oppo.daily ?? null },
     firstHalf: firstHalf?.recorded ? {
       done: firstHalf.done, target: firstHalfTarget, shortfall: Math.max(0, firstHalfTarget - firstHalf.done),
+      reference: periodReference(firstHalf.sourceDate, h1Cutoff),
     } : null,
     vivo, oppo,
   }
@@ -142,8 +163,9 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     return '<ul class="follow-list">' + items.map(item => '<li><button type="button" aria-controls="dashboard-sales" data-follow="' +
       escaped(item.person.id) + '"' + (firstHalf ? ' data-first-half' : '') +
       (item.person.id === activeId && firstHalf === selected.firstHalf ? ' aria-current="true"' : '') + '><strong>' +
-      escaped(personReportLabel(item.person)) + '</strong>' + notes(item).map(({ reason, advice }) =>
-        '<span class="follow-issue"><span class="follow-reason">' + escaped(reason) + '</span>' +
+      escaped(personReportLabel(item.person)) + '</strong>' + notes(item).map(({ topic, reference, reason, advice }) =>
+        '<span class="follow-issue"><span class="follow-source"><b>ข้อมูลอ้างอิง</b> ' + escaped(reference) + '</span>' +
+        '<b class="follow-topic">ปัญหา · ' + escaped(topic) + '</b><span class="follow-reason">' + escaped(reason) + '</span>' +
         '<span class="follow-advice"><b>แนวทางแก้ไข</b> ' + escaped(advice) + '</span></span>',
       ).join('') + '</button></li>').join('') + '</ul>'
   }
@@ -204,6 +226,8 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       (followCount ? '' : '<p class="empty">ยังไม่มีรายการที่ต้องติดตาม</p>') +
       (followH1.length ? '<div class="follow-history"><h3>ติดตามจาก H1</h3>' + followList(followH1, item =>
         [{
+          topic: 'เป้าปิดรอบ H1',
+          reference: item.firstHalf.reference,
           reason: 'ยอด H1 ต่ำกว่าเป้า ' + money.format(item.firstHalf.shortfall) + ' บาท',
           advice: 'ลงพื้นที่คุยกับ PC เรื่องรุ่นที่ลูกค้าสนใจ สต็อก และโปร แล้ว' +
             (item.average != null ? 'เช็กยอด H2 ที่ ' + money.format(item.average) + ' บาท/วัน' : 'ตั้งเป้าและนัดเช็กยอด H2'),

@@ -102,36 +102,45 @@ export function reportDayBalances(records, input) {
 }
 
 function halfBoundary(timeline, key) {
-  return timeline.find(row => row.date.endsWith('-15') && row[key].hasAmount)?.[key].total ??
-    timeline.find(row => row.date.endsWith('-16'))?.[key].opening
+  const closing = timeline.find(row => row.date.endsWith('-15') && row[key].hasAmount)
+  if (closing) return { amount: closing[key].total, date: closing.date }
+  const opening = timeline.find(row => row.date.endsWith('-16') && row[key].opening != null)
+  return opening && { amount: opening[key].opening, date: opening.date }
 }
 
 function sum(records, key) {
   return records.reduce((total, record) => total + count(record, key), 0)
 }
 
-function periodAmount(timeline, key, period) {
-  if (period === 'Monthly') return timeline.at(-1)?.[key].total
+function periodBalance(timeline, key, period) {
+  if (period === 'Monthly') return { amount: timeline.at(-1)?.[key].total }
   const boundary = halfBoundary(timeline, key)
-  if (period === 'H1') return boundary ?? timeline.findLast(row => reportPeriod(row.date) === 'H1')?.[key].total
+  if (period === 'H1') {
+    if (boundary) return boundary
+    const closing = timeline.findLast(row => reportPeriod(row.date) === 'H1')
+    const latest = timeline.findLast(row => reportPeriod(row.date) === 'H1' && row[key].hasAmount)
+    return { amount: closing?.[key].total, date: latest?.date }
+  }
   const entries = timeline.filter(row => reportPeriod(row.date) === 'H2' && row[key].hasAmount)
-  if (!entries.length) return undefined
-  if (boundary != null) return baht(entries.at(-1)[key].total - boundary)
+  const latest = entries.at(-1)
+  if (!latest) return {}
+  if (boundary) return { amount: baht(latest[key].total - boundary.amount), date: latest.date }
   const brand = brands.find(item => item.key === key)
-  if (entries.some(row => row.values[brand.monthAmount] != null)) return undefined
-  return baht(entries.reduce((total, row) => total + row[key].daily, 0))
+  if (entries.some(row => row.values[brand.monthAmount] != null)) return {}
+  return { amount: baht(entries.reduce((total, row) => total + row[key].daily, 0)), date: latest.date }
 }
 
 export function periodProgress(timeline, date) {
   const period = reportPeriod(date)
   const rows = timeline.filter(row => reportPeriod(row.date) === period)
   const hasVivoAmount = rows.some(row => row.vivo.hasAmount)
-  const done = periodAmount(timeline, 'vivo', period)
-  const hasSalesData = rows.some(row => Object.keys(row.values).length > 0)
+  const balance = periodBalance(timeline, 'vivo', period)
+  const latestReport = rows.findLast(row => Object.keys(row.values).length > 0)
   return {
     period,
-    done: done ?? (hasVivoAmount ? null : 0),
-    recorded: done != null || (!hasVivoAmount && hasSalesData),
+    done: balance.amount ?? (hasVivoAmount ? null : 0),
+    recorded: balance.amount != null || (!hasVivoAmount && Boolean(latestReport)),
+    sourceDate: balance.date ?? (!hasVivoAmount ? latestReport?.date : undefined),
   }
 }
 
@@ -139,7 +148,7 @@ export function reportSales(records, id, month, period) {
   const timeline = salesBalances(employeeMonth(records, id, month))
   const entries = timeline.filter(record => period === 'Monthly' || reportPeriod(record.date) === period)
   const figures = Object.fromEntries(brands.flatMap(({ key, amount, units }) => [
-    [amount, periodAmount(timeline, key, period)], [units, entries.length ? sum(entries, units) : undefined],
+    [amount, periodBalance(timeline, key, period).amount], [units, entries.length ? sum(entries, units) : undefined],
   ]))
   return entries.length || Object.values(figures).some(value => value != null) ? figures : null
 }

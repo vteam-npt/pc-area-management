@@ -113,10 +113,12 @@
 .follow-list { display: grid; gap: 7px; margin-top: 12px }
 .follow-history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line) }
 .follow-history h3 { font-size: 15px }
-.follow-list button { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 9px; text-align: start; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); overflow-wrap: anywhere }
+.follow-list button { display: grid; gap: 8px; width: 100%; min-width: 0; padding: 11px; text-align: start; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); overflow-wrap: anywhere }
 .follow-list button[aria-current],.follow-list button:hover { border-color: var(--active-border); background: var(--active) }
-.follow-issue { display: grid; gap: 3px; font-size: 13px }
-.follow-issue + .follow-issue { padding-top: 5px; border-top: 1px solid var(--line) }
+.follow-issue { display: grid; gap: 4px; font-size: 13px }
+.follow-issue + .follow-issue { padding-top: 8px; border-top: 1px solid var(--line) }
+.follow-source { color: var(--muted); font-size: 12px }
+.follow-topic { color: var(--ink) }
 .follow-reason { color: #ffc2cb }
 .follow-advice { color: var(--muted) }
 .area-kpis small { color: var(--muted); font-size: 12px }
