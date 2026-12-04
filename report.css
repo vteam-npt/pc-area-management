@@ -15,6 +15,10 @@
 .report-toolbar > .field { flex: 1 1 170px }
 .report-toolbar > .field:first-child { flex-grow: 2 }
 .report-layout,.dashboard-layout { display: grid; align-items: start; gap: 13px }
+@keyframes report-content-in {
+  from { opacity: .68; transform: translateY(4px) }
+  to { opacity: 1; transform: none }
+}
 .report-layout { grid-template-columns: minmax(0,1.12fr) minmax(0,.88fr) }
 .dashboard-layout { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr) }
 .report-entry,.report-output,.dashboard-card {
@@ -35,7 +39,6 @@
   display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 4px; min-width: 0; min-height: 58px;
   border: 0; border-radius: 9px; background: transparent; padding: 4px 2px; touch-action: manipulation;
 }
-.report-summary-person.entering { animation: reveal 180ms var(--settle) var(--delay) backwards }
 .report-summary-person .avatar { width: 40px; height: 40px; border-radius: 50% }
 .report-summary-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }
 .report-summary-person .portrait-ring { transition: border-color var(--fast), box-shadow var(--fast) }
@@ -125,6 +128,14 @@
 .area-report th,.area-report td { padding: 6px 4px; border-top: 1px solid var(--line); text-align: start }
 .area-report th:not(:first-child),.area-report td { text-align: end; font-variant-numeric: tabular-nums }
 .area-report table button { background: transparent; padding: 4px 0; min-height: 36px; border: 0; color: var(--blue); text-align: start; overflow-wrap: anywhere }
+@media (prefers-reduced-motion: no-preference) {
+  .report-content-enter { animation: report-content-in 175ms var(--settle) }
+  .report-summary-person.entering { animation: reveal 180ms var(--settle) var(--delay) backwards }
+  .report-summary-date:not([hidden]) { animation: report-content-in 160ms var(--settle) }
+  .report-history-row details[open] > pre,.dashboard-values[open] > table,.area-report[open] > :not(summary) {
+    animation: report-content-in 155ms var(--settle);
+  }
+}
 @media (max-width: 740px) {
   .report-layout,.dashboard-layout { grid-template-columns: minmax(0,1fr) }
   .report-output { position: static }

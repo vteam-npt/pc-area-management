@@ -2,8 +2,8 @@ import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261204-16'
-import { createReportPanel } from './report-panel.js?v=20261204-21'
-import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-19'
+import { createReportPanel } from './report-panel.js?v=20261204-22'
+import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-22'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('#person')
@@ -32,6 +32,8 @@ const escaped = value => String(value ?? '').replace(/[&<>"']/g, char =>
 const money = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 })
 const shortDate = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium' })
 const photos = new Map()
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const pressable = 'button, a[href], summary, select, input:not([type=hidden]), .map-pin'
 
 let saved
 let draft
@@ -50,10 +52,41 @@ const salesView = {
   month: bangkokToday().slice(0, 7), period: 'H1', person: '',
 }
 
+function playMotion(element, id, frames, duration) {
+  if (!element || reducedMotion.matches) return
+  for (const animation of element.getAnimations()) {
+    if (animation.id === id) animation.cancel()
+  }
+  element.animate(frames, { id, duration, easing: 'ease-out' })
+}
+
+function pressFeedback(element) {
+  playMotion(element, 'app-press', [{ filter: 'brightness(.83)' }, { filter: 'brightness(1)' }], 145)
+}
+
+function revealContent(element) {
+  playMotion(element, 'app-reveal', [{ opacity: .76, transform: 'translateY(4px)' },
+    { opacity: 1, transform: 'none' }], 165)
+}
+
+document.addEventListener('click', event => {
+  const control = event.target.closest?.(pressable)
+  if (!control || control.matches(':disabled,[aria-disabled=true]')) return
+  pressFeedback(control.matches('.map-pin') ? control.querySelector('.pin-head') : control)
+}, { capture: true })
+
+reducedMotion.addEventListener('change', () => {
+  if (!reducedMotion.matches) return
+  for (const animation of document.getAnimations()) {
+    if (animation.id === 'app-press' || animation.id === 'app-reveal') animation.cancel()
+  }
+})
+
 function alertStatus(message) {
   clearTimeout(noticeTimer)
   notice.textContent = message
   notice.hidden = false
+  revealContent(notice)
   noticeTimer = setTimeout(() => { notice.hidden = true }, 4000)
 }
 
@@ -145,6 +178,7 @@ function drawMap() {
       node.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
+          pressFeedback(node.querySelector('.pin-head'))
           selectArea(node.dataset.area)
         }
       })
@@ -258,12 +292,7 @@ function setView(next) {
   if (showSales) renderSales()
   if (showReports) reports.show()
   if (showDashboard) dashboard.show()
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const panel = [sales, mapView, roster, reportPanel, dashboardPanel].find(element => !element.hidden)
-    panel.getAnimations().filter(animation => !animation.animationName).forEach(animation => animation.cancel())
-    panel.animate([{ opacity: .78, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 165, easing: 'ease-out' })
-  }
+  revealContent([sales, mapView, roster, reportPanel, dashboardPanel].find(element => !element.hidden))
 }
 
 const options = (entries, value) => entries.map(([key, label]) =>
@@ -349,7 +378,7 @@ function updatePersonDialog(seekFocus = true) {
     (newPerson ? '' : '<nav class="profile-tabs" aria-label="รายละเอียดพนักงาน">' +
       tabButton('info', 'ข้อมูล') + tabButton('skills', 'ประเมิน') +
       (history.length ? tabButton('history', 'ประวัติ') : '') + tabButton('edit', 'แก้ไข') + '</nav>') +
-    body + '</div>'
+    '<div class="profile-body">' + body + '</div></div>'
   if (seekFocus && dialog.open) {
     const active = dialog.querySelector(editing ? '[name=name]' : '[data-profile-tab][aria-pressed=true]')
     active?.focus()
@@ -474,8 +503,10 @@ dialog.addEventListener('click', event => {
   if (event.target === dialog || event.target.closest('.close')) return void dialog.close()
   const tab = event.target.closest('[data-profile-tab]')
   if (tab) {
+    if (profile.tab === tab.dataset.profileTab) return
     profile.tab = tab.dataset.profileTab
     updatePersonDialog()
+    revealContent(dialog.querySelector('.profile-body'))
     return
   }
   const rating = event.target.closest('[data-skill]')
@@ -484,7 +515,9 @@ dialog.addEventListener('click', event => {
     const values = profile.scores
     values[skill] = values[skill] === Number(score) ? null : Number(score)
     updatePersonDialog(false)
-    dialog.querySelector('[data-skill="' + skill + '"][data-score="' + score + '"]').focus()
+    const nextRating = dialog.querySelector('[data-skill="' + skill + '"][data-score="' + score + '"]')
+    nextRating.focus()
+    pressFeedback(nextRating)
   }
   if (event.target.id === 'delete-person' && confirm('ลบพนักงานคนนี้?')) {
     draft.people = draft.people.filter(person => person.id !== profile.id)
@@ -556,6 +589,7 @@ sales.addEventListener('click', event => {
   salesView.period = period
   renderSales(form ? new FormData(form) : undefined)
   sales.querySelector('[data-period="' + period + '"]')?.focus()
+  revealContent(sales.querySelector('.sales-body'))
 })
 sales.addEventListener('change', event => {
   if (event.target.id === 'month' && event.target.value) salesView.month = event.target.value
@@ -563,6 +597,7 @@ sales.addEventListener('change', event => {
   else return
   renderSales()
   sales.querySelector('#' + event.target.id)?.focus()
+  revealContent(sales.querySelector('.sales-body'))
 })
 sales.addEventListener('input', ({ target }) => {
   const { form, name, valueAsNumber } = target
@@ -591,6 +626,7 @@ sales.addEventListener('submit', event => {
   }
   changes(true)
   renderSales()
+  revealContent(sales.querySelector('.sales-body'))
 })
 
 $('#save').addEventListener('click', async () => {

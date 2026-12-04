@@ -6,6 +6,12 @@ import {
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
+function animateReportFeedback(element, keyframes) {
+  if (!element?.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  element.getAnimations().find(animation => animation.id === 'report-feedback')?.cancel()
+  element.animate(keyframes, { id: 'report-feedback', duration: 165, easing: 'ease-out' })
+}
+
 export function createReportPanel({ panel, history, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options, avatar }) {
   const selection = { id: '', date: bangkokToday() }
   const summarySelection = { area: '', id: '', date: '' }
@@ -78,11 +84,9 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     if (preview.textContent !== text) output.querySelector('.copy-fallback')?.remove()
     preview.textContent = text
     output.querySelector('[data-copy-report]').disabled = !text
-    if (text && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      preview.getAnimations().forEach(animation => animation.cancel())
-      preview.animate([{ opacity: .2, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
-        { duration: 175, easing: 'ease-out' })
-    }
+    if (text && animate) animateReportFeedback(preview, [
+      { opacity: .65, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' },
+    ])
   }
 
   function summaryText(person, date, reports) {
@@ -90,7 +94,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     return reportText(reports, { ...saved, ...reportFields(person, date), values: saved?.values ?? {} })
   }
 
-  function show(formValues) {
+  function show(formValues, animate = false) {
     const workspace = getWorkspace()
     if (!activePerson()) selection.id = workspace.people[0]?.id ?? ''
     panel.innerHTML = '<div class="report-toolbar">' +
@@ -100,10 +104,10 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
       field('วันที่', '<input type="date" id="report-date" required value="' + escaped(selection.date) + '">') +
       '<button class="secondary" type="button" data-history>รายงานรายคน</button></div>' +
       '<div class="report-content"></div>'
-    renderEntry(formValues)
+    renderEntry(formValues, animate)
   }
 
-  function renderEntry(formValues) {
+  function renderEntry(formValues, animate = false) {
     const person = activePerson()
     const content = panel.querySelector('.report-content')
     if (!person) {
@@ -156,7 +160,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
           return quantityField(key, label, brand.label + ' ' + label, { value: seriesMonthTotals[key], monthlyTotal: 'seriesMonthTotals' })
         }).join('') + '</div></fieldset>'
     }
-    content.innerHTML = '<div class="report-layout"><form class="report-entry">' +
+    content.innerHTML = '<div class="report-layout' + (animate ? ' report-content-enter' : '') + '"><form class="report-entry">' +
         '<dl class="report-target"><dt>เป้า ' + period + ' (บาท)</dt><dd>' +
         (target == null ? 'ยังไม่ได้ตั้งเป้า' : money.format(target)) + '</dd></dl>' +
         '<p class="report-period-note empty" hidden>เพิ่มยอดสะสมถึงวันที่ 15 ในรายงานวันที่ 15 หรือ 16 เพื่อคำนวณยอด H2</p>' +
@@ -227,7 +231,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     const entries = latestReportEntries()
     history.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="report-history-title">รายงานรายคน</h2>' +
       '<button type="button" class="close" aria-label="ปิดรายงานรายคน">×</button></div>' +
-      (entries.length ? '<ul class="report-history-list">' + entries.map(([key, entry]) =>
+      (entries.length ? '<ul class="report-history-list' + (message ? ' report-content-enter' : '') + '">' + entries.map(([key, entry]) =>
         '<li class="report-history-row"><input type="checkbox" value="' + escaped(key) +
         '" aria-label="' + escaped('เลือก ' + entry.label + ' ' + shortReportDate(entry.date)) + '">' +
         '<details><summary><span>' + escaped(entry.label) + '</span> <time datetime="' + escaped(entry.date) + '">' +
@@ -254,7 +258,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
         const latest = latestReportEntries().find(([, entry]) => entry.id === selection.id)?.[1]
         selection.date = latest?.date ?? selection.date
       }
-      show(formValues)
+      show(formValues, true)
       const message = 'ลบรายงานแล้ว ' + keys.size + ' รายการ'
       if (fromHistory) {
         renderHistory(message)
@@ -281,6 +285,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     try {
       await navigator.clipboard.writeText(text)
       announce('คัดลอกแล้ว')
+      animateReportFeedback(feedback ?? container.querySelector('.report-preview'), [{ opacity: .68 }, { opacity: 1 }])
     } catch {
       let fallback = container.querySelector('.copy-fallback')
       if (!fallback) {
@@ -294,13 +299,14 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
       fallback.focus()
       fallback.select()
       announce('เลือกข้อความแล้ว กดคัดลอกได้เลย')
+      animateReportFeedback(fallback, [{ opacity: .72 }, { opacity: 1 }])
     }
   }
 
   function updateReportDate(input) {
     if (input.id !== 'report-date' || !input.value || !input.validity.valid || input.value === selection.date) return
     selection.date = input.value
-    renderEntry()
+    renderEntry(undefined, true)
   }
 
   panel.addEventListener('change', ({ target }) => {
@@ -309,7 +315,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
       return
     }
     selection.id = target.value
-    show()
+    show(undefined, true)
     panel.querySelector('#report-person')?.focus()
   })
   panel.addEventListener('input', ({ target }) => {
@@ -326,6 +332,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
       const current = Math.trunc(input.valueAsNumber) || 0
       input.value = Math.min(Number(input.max), Math.max(0, current + Number(stepper.dataset.quantityStep)))
       refreshFormBalances()
+      animateReportFeedback(input, [{ opacity: .65, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }])
       return
     }
     if (!writing && event.target.closest('[data-history]')) {
@@ -369,7 +376,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     submit.disabled = true
     try {
       await commit(record)
-      refreshSummary()
+      refreshSummary(true)
       notify('บันทึกรายงานแล้ว')
     } catch (error) {
       notify(error.message)
@@ -389,6 +396,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     const removeButton = history.querySelector('[data-delete-selected]')
     removeButton.disabled = writing || !checked.size
     removeButton.textContent = checked.size ? 'ลบที่เลือก (' + checked.size + ')' : 'ลบที่เลือก'
+    animateReportFeedback(checkbox, [{ transform: 'scale(.88)' }, { transform: 'none' }])
   })
   history.addEventListener('cancel', event => { if (writing) event.preventDefault() })
   history.addEventListener('close', () => panel.querySelector('[data-history]').focus())

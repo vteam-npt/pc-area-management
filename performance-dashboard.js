@@ -240,7 +240,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
         '<p class="dashboard-note">— หมายถึงยังไม่มียอดรายวันที่คำนวณได้</p>' : '') + '</section>'
   }
 
-  function show() {
+  function show(animate = false) {
     const areaMode = selected.view === 'areas'
     const date = selected.date || (areaMode ? bangkokToday() : latestSavedDate(getWorkspace()))
     const employees = snapshot(date)
@@ -256,6 +256,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       (areaMode ? '<button type="button" class="secondary" data-dashboard-today>วันนี้</button>' : '') +
       '<button type="button" class="secondary" data-dashboard-latest>วันที่ล่าสุด</button></div>' +
       (areaMode ? areaView(employees, date) : personView(employees, person, date))
+    if (animate) panel.lastElementChild.classList.add('report-content-enter')
   }
 
   panel.addEventListener('change', event => {
@@ -264,7 +265,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     else if (id === 'dashboard-date' && value && validity.valid) selected.date = value
     else return
     selected.firstHalf = false
-    show()
+    show(true)
     panel.querySelector('#' + id)?.focus()
   })
   panel.addEventListener('click', event => {
@@ -272,7 +273,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     if (view && view !== selected.view) {
       selected.view = view
       selected.firstHalf = false
-      show()
+      show(true)
       panel.querySelector('[data-dashboard-view="' + view + '"]').focus()
       return
     }
@@ -281,7 +282,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     if (today || latest) {
       selected.date = today ? bangkokToday() : latestSavedDate(getWorkspace())
       selected.firstHalf = false
-      show()
+      show(true)
       panel.querySelector(today ? '[data-dashboard-today]' : '[data-dashboard-latest]').focus()
       return
     }
@@ -295,7 +296,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     if (button) selected.id = button.dataset.follow
     else if (!employee && !event.target.closest('[data-dashboard-month]')) return
     selected.firstHalf = button?.hasAttribute('data-first-half') ?? false
-    show()
+    show(true)
     panel.querySelector('#dashboard-sales-title').focus()
   })
 
