@@ -26,16 +26,22 @@ function latestSavedDate(data) {
   ) || bangkokToday()
 }
 
-function chart(rows, date) {
+function chart(rows, date, measure) {
   const days = Number(date.slice(-2))
-  const amounts = rows.flatMap(row => [row.vivo.daily ?? 0, row.oppo.daily ?? 0])
+  const dayOf = row => Number(row.date.slice(-2))
+  const series = brands.map(({ key, label }) => ({
+    key, label,
+    points: rows.filter(row => row[key].hasAmount && row[key][measure] != null).map(row => ({
+      date: row.date, day: dayOf(row), amount: row[key][measure],
+    })),
+  }))
+  const amounts = series.flatMap(({ points }) => points.map(point => point.amount))
   const maximum = Math.max(1, ...amounts)
   const upper = Math.ceil(maximum / Math.pow(10, Math.floor(Math.log10(maximum)))) *
     Math.pow(10, Math.floor(Math.log10(maximum)))
   const lower = Math.min(0, ...amounts)
   const x = day => 58 + (day - 1) * 606 / Math.max(1, days - 1)
   const y = amount => 206 - (amount - lower) * 182 / (upper - lower)
-  const dayOf = row => Number(row.date.slice(-2))
   const axes = (lower ? [lower, 0, upper] : [0, upper / 2, upper]).map(value => '<path d="M58 ' + y(value) + 'H664"></path>' +
     '<text x="48" y="' + (y(value) + 4) + '" text-anchor="end">' + money.format(value) + '</text>').join('')
   const tickCount = Math.min(7, days)
@@ -43,19 +49,19 @@ function chart(rows, date) {
   const dates = ticks.map(day =>
     '<text x="' + x(day) + '" y="228" text-anchor="middle">' + day + '</text>',
   ).join('')
-  const series = brands.map(({ key }) => {
-    const points = rows.filter(row => row[key].daily != null).map(row => ({
-      day: dayOf(row), x: x(dayOf(row)), y: y(row[key].daily),
-    }))
+  const lines = series.map(({ key, label, points }) => {
     const path = points.map((point, index) =>
-      (points[index - 1]?.day === point.day - 1 ? 'L' : 'M') + point.x + ' ' + point.y,
+      (points[index - 1]?.day === point.day - 1 ? 'L' : 'M') + x(point.day) + ' ' + y(point.amount),
     ).join(' ')
     return '<g class="chart-series ' + key + '"><path d="' + path + '"></path>' +
-      points.map(point => '<circle cx="' + point.x + '" cy="' + point.y + '" r="3.5"></circle>').join('') + '</g>'
+      points.map(({ date, day, amount }) => '<circle cx="' + x(day) + '" cy="' + y(amount) + '" r="4.5"><title>' +
+        shortReportDate(date) + ' · ' + label + ' ' + formatMoney(amount) + ' บาท</title></circle>',
+      ).join('') + '</g>'
   }).join('')
+  const title = measure === 'daily' ? 'ยอดขายรายวัน' : 'ยอดขายสะสมเดือนนี้'
   return '<div class="chart-scroll"><svg class="sales-chart" viewBox="0 0 682 244" role="img" ' +
-    'aria-label="กราฟยอดขายรายวัน vivo และ OPPO หน่วยบาท"><g class="chart-axes">' +
-    axes + dates + '</g>' + series + '</svg></div>'
+    'aria-label="กราฟ' + title + ' vivo และ OPPO หน่วยบาท"><g class="chart-axes">' +
+    axes + dates + '</g>' + lines + '</svg></div>'
 }
 
 function paceAdvice(target, done, date, period) {
@@ -179,9 +185,11 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       (firstHalf || chartRows.length || person?.target != null ? '<dl class="dashboard-kpis">' + figures.map(([label, value]) =>
         '<div><dt>' + label + '</dt><dd>' + formatMoney(value) + '</dd></div>',
       ).join('') + '</dl>' : '') +
-      (hasDaily ? '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' + chart(chartRows, chartDate) : '') +
+      (!hasDaily && needsOpening ? '<p class="dashboard-note">กราฟยอดขายสะสมเดือนนี้</p>' : '') +
+      (hasDaily || needsOpening ? '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' +
+        chart(chartRows, chartDate, hasDaily ? 'daily' : 'total') : '') +
       (needsOpening ? '<p class="dashboard-note">เติมยอดสะสมถึงเมื่อวานใน Excel ของวันที่ที่ยอดรายวันขึ้น —</p>' : '') +
-      (chartRows.length ? (!hasDaily && !needsOpening ? '<p class="empty">ยังไม่มีตัวเลขยอดขายรายวัน</p>' : '') +
+      (chartRows.length ? (!hasDaily && !needsOpening ? '<p class="empty">บันทึกยอดเงินในเมนู Excel เพื่อแสดงกราฟ</p>' : '') +
         '<details class="dashboard-values"><summary>ดูตัวเลขรายวัน</summary><table><thead>' +
         '<tr><th scope="col">วันที่</th><th scope="col">vivo (บาท)</th><th scope="col">OPPO (บาท)</th></tr>' +
         '</thead><tbody>' + chartRows.map(row => '<tr><td>' + shortReportDate(row.date) + '</td>' +
@@ -189,7 +197,8 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
             '<td>' + formatMoney(row[key].daily) + '</td>',
           ).join('') + '</tr>',
         ).join('') + '</tbody></table></details>' : '<p class="empty">' +
-        (firstHalf ? 'ยังไม่มีรายงานรายวันใน H1' : 'ยังไม่มีรายงานถึงวันที่เลือก') + '</p>') +
+        (firstHalf ? 'ยังไม่มีรายงานรายวันใน H1' : 'ยังไม่มีรายงานถึงวันที่เลือก') +
+        ' บันทึกยอดเงินในเมนู Excel เพื่อแสดงกราฟ</p>') +
       '</section><section class="dashboard-card"><div class="section-head"><h2>แจ้งเตือน</h2><span class="count">' +
       followCount + '</span></div>' + (follow.length ? followList(follow, item => item.checkpoints, activeId) : '') +
       (followCount ? '' : '<p class="empty">ยังไม่มีรายการที่ต้องติดตาม</p>') +
