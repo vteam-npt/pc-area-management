@@ -92,15 +92,19 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     }
     function brandFields(brand) {
       const { key, label, units, amount, monthAmount, priorAmount } = brand
+      const opening = openings[key].opening
       const savedDaily = existing?.values[amount]
       const savedBalance = savedDaily == null ? null : savedBalances[key].total
       const legacyOpening = savedBalance == null ? undefined : Math.round((savedBalance - savedDaily) * 100) / 100
+      const startingAmount = selection.date.endsWith('-01') || existing?.values[units] > 0 ? undefined : opening
       return '<fieldset class="report-brand form-grid"><legend>' + label + ' วันนี้</legend>' +
         quantityField(units, 'จำนวนเครื่องวันนี้', 'จำนวนเครื่อง ' + label) +
         field('จำนวนเครื่องสะสมเดือนนี้', '<input type="text" readonly id="' + key + '-month-units">') +
-        field('ยอดเงินสะสมเดือนนี้ (บาท)', input(monthAmount, '.01', existing?.values[monthAmount] ?? savedBalance), true) +
-        (openings[key].opening == null ? field('ยอดสะสมถึงเมื่อวาน (ถ้าทราบ)', input(priorAmount, '.01',
-          existing?.values[priorAmount] ?? legacyOpening), true) : '') +
+        (opening == null ? field('ยอดสะสมถึงเมื่อวาน (ถ้าทราบ)', input(priorAmount, '.01',
+          existing?.values[priorAmount] ?? legacyOpening), true) : field('ยอดสะสมถึงเมื่อวาน (บาท)',
+          '<input type="text" readonly value="' + money.format(opening) + '">', true)) +
+        field('ยอดเงินสะสมเดือนนี้ (บาท)', input(monthAmount, '.01',
+          existing?.values[monthAmount] ?? savedBalance ?? startingAmount), true) +
         '<dl class="brand-calculated"><div><dt>ยอด ' + label + ' วันนี้</dt><dd id="' + key + '-today" aria-live="polite"></dd></div>' +
         (key === 'vivo' ? '<div><dt>Avg/D</dt><dd id="vivo-pace-today"></dd></div>' : '') +
         '</dl></fieldset>'
