@@ -1,8 +1,8 @@
 import { areas, saleKey } from './model.js'
 import {
-  bangkokToday, brands, dailyBenchmark, periodPaceDifference, periodProgress, personReportLabel,
+  bangkokToday, brands, dailyBenchmark, dayTargetDifference, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
-} from './report-data.js?v=20261203-13'
+} from './report-data.js?v=20261204-15'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const formatMoney = value => value == null ? '—' : money.format(value)
@@ -83,9 +83,10 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
       advice: paceAdvice(target, done, date, period),
     })
   }
-  if (today?.vivo.daily != null && average != null && today.vivo.daily < average) {
+  const dayDifference = dayTargetDifference(average, today?.vivo.daily)
+  if (dayDifference != null && dayDifference < 0) {
     checkpoints.push({
-      reason: 'ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(average - today.vivo.daily) + ' บาท',
+      reason: 'ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(-dayDifference) + ' บาท',
       advice: 'เช็กยอดระหว่างวันเทียบกับ ' + money.format(average) + ' บาท และติดตามลูกค้าที่ทดลองเครื่องแล้ว',
     })
   }
