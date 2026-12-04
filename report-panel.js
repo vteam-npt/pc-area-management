@@ -1,3 +1,4 @@
+import { areas } from './model.js'
 import {
   bangkokToday, brands, dailyBenchmark, dayKey, models, personReportLabel,
   reportDayBalances, reportPeriod, reportText, seriesKey, shortReportDate,
@@ -5,18 +6,18 @@ import {
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
-export function createReportPanel({ panel, history, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options }) {
+export function createReportPanel({ panel, history, areaReports, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options }) {
   const selection = { id: '', date: bangkokToday() }
   const checked = new Set()
   let writing = false
 
   const activePerson = () => getWorkspace().people.find(person => person.id === selection.id)
-  const selectedTarget = () => getTarget(selection.id, selection.date.slice(0, 7), reportPeriod(selection.date))
 
-  function reportFields() {
+  function reportFields(person, date) {
+    const targetPeriod = reportPeriod(date)
     return {
-      ...selection, label: personReportLabel(activePerson()),
-      target: selectedTarget(), targetPeriod: reportPeriod(selection.date),
+      id: person.id, date, label: personReportLabel(person),
+      target: getTarget(person.id, date.slice(0, 7), targetPeriod), targetPeriod,
     }
   }
 
@@ -33,7 +34,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     for (const brand of brands) {
       if (values[brand.monthAmount] == null) delete values[brand.priorAmount]
     }
-    return { ...reportFields(), values, ...totals }
+    return { ...reportFields(activePerson(), selection.date), values, ...totals }
   }
 
   function refreshFormBalances() {
@@ -55,9 +56,12 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
   function refreshSummary() {
     const summary = panel.querySelector('.report-preview')
     if (!summary) return
-    const reports = getReports()
-    const saved = reports[dayKey(selection.id, selection.date)]
-    summary.textContent = reportText(reports, { ...saved, ...reportFields(), values: saved?.values ?? {} })
+    summary.textContent = summaryText(activePerson(), selection.date, getReports())
+  }
+
+  function summaryText(person, date, reports) {
+    const saved = reports[dayKey(person.id, date)]
+    return reportText(reports, { ...saved, ...reportFields(person, date), values: saved?.values ?? {} })
   }
 
   function show(formValues) {
@@ -83,8 +87,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     const key = dayKey(selection.id, selection.date)
     const reports = getReports()
     const existing = reports[key]
-    const target = selectedTarget()
-    const period = reportPeriod(selection.date)
+    const { target, targetPeriod: period } = reportFields(person, selection.date)
     const openings = reportDayBalances(reports, { ...selection, values: {} })
     const savedBalances = existing ? reportDayBalances(reports, existing) : null
     const { seriesMonthTotals, modelMonthTotals } = savedBalances ?? openings
@@ -142,10 +145,53 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
         (existing ? '<button class="secondary danger" type="button" data-delete-report>ลบรายงานนี้</button>' : '') +
         '<button class="primary" type="submit">บันทึกรายงาน</button></div></form>' +
         '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
-        '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
+        '<div class="report-output-actions"><button class="secondary" type="button" data-area-reports aria-haspopup="dialog">เลือกเขต</button>' +
+        '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div></div>' +
         '<pre class="report-preview" tabindex="0"></pre></div></div>'
     refreshFormBalances()
     refreshSummary()
+  }
+
+  function showAreaReports() {
+    areaReports.innerHTML = '<div class="dialog-inner"><div class="dialog-top"><h2 id="area-reports-title">ข้อความสรุปตามเขต</h2>' +
+      '<button type="button" class="close" aria-label="ปิดข้อความสรุปตามเขต">×</button></div>' +
+      '<div class="form-grid">' + field('เขต', '<select id="area-reports-area" autofocus>' +
+        options([['', 'เลือกเขต'], ...areas.map(({ id, name }) => [id, name])], activePerson().areaId ?? '') + '</select>') +
+      field('วันที่', '<input id="area-reports-date" type="date" required value="' + escaped(selection.date) + '">') +
+      '</div><div class="area-reports-list"></div></div>'
+    renderAreaPeople()
+    areaReports.showModal()
+  }
+
+  function renderAreaPeople() {
+    const list = areaReports.querySelector('.area-reports-list')
+    const area = areaReports.querySelector('#area-reports-area').value
+    const date = areaReports.querySelector('#area-reports-date').value
+    const openId = list.querySelector('details[open]')?.dataset.person
+    const people = getWorkspace().people.filter(person => person.areaId === area)
+      .sort((a, b) => personReportLabel(a).localeCompare(personReportLabel(b), 'th', { numeric: true }))
+    if (!area || !people.length) {
+      list.innerHTML = '<p class="empty">' + (area ? 'ยังไม่มีพนักงานในเขตนี้' : 'เลือกเขตเพื่อดูรายชื่อพนักงาน') + '</p>'
+      return
+    }
+    const reports = getReports()
+    const month = date.slice(0, 7)
+    const latest = new Map()
+    for (const entry of Object.values(reports)) {
+      if (entry.date.startsWith(month) && entry.date <= date && entry.date > (latest.get(entry.id) ?? '')) {
+        latest.set(entry.id, entry.date)
+      }
+    }
+    list.innerHTML = people.map(person => {
+      const latestDate = latest.get(person.id)
+      return '<details class="area-report-person" name="area-report-person" data-person="' + escaped(person.id) + '"' +
+        (person.id === openId ? ' open' : '') + '><summary>' + escaped(personReportLabel(person)) + '</summary>' +
+        (latestDate ? (latestDate === date ? '' : '<p class="area-report-note">ยังไม่มีรายงานวันที่เลือก · รายงานล่าสุด ' + shortReportDate(latestDate) + '</p>') +
+          '<pre tabindex="0">' + escaped(summaryText(person, date, reports)) + '</pre>' +
+          '<div class="form-actions"><span class="copy-feedback" role="status"></span>' +
+          '<button class="secondary" type="button" data-copy-area-report>คัดลอก</button></div>' :
+          '<p class="empty">ยังไม่มีรายงานในเดือนนี้ถึงวันที่เลือก</p>') + '</details>'
+    }).join('')
   }
 
   function latestReportEntries() {
@@ -273,6 +319,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
       renderHistory()
       history.showModal()
     }
+    if (!writing && event.target.closest('[data-area-reports]')) showAreaReports()
     const deleteButton = event.target.closest('[data-delete-report]')
     if (deleteButton) void deleteReports(new Set([dayKey(selection.id, selection.date)]), deleteButton)
     if (event.target.closest('[data-copy-report]')) {
@@ -298,6 +345,18 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     } finally {
       writing = false
       submit.disabled = false
+    }
+  })
+  areaReports.addEventListener('input', ({ target }) => {
+    if (target.id === 'area-reports-area' || (target.id === 'area-reports-date' && target.validity.valid)) renderAreaPeople()
+  })
+  areaReports.addEventListener('close', () => panel.querySelector('[data-area-reports]')?.focus())
+  areaReports.addEventListener('click', event => {
+    if (event.target === areaReports || event.target.closest('.close')) areaReports.close()
+    const button = event.target.closest('[data-copy-area-report]')
+    if (button) {
+      const person = button.closest('.area-report-person')
+      void copy(person.querySelector('pre').textContent, person)
     }
   })
   history.addEventListener('change', event => {
