@@ -5,14 +5,20 @@ import {
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
-export function createReportPanel({ panel, history, getWorkspace, getTarget, commit, remove, notify, escaped, field, options }) {
+export function createReportPanel({ panel, history, getWorkspace, getReports, getTarget, commit, remove, notify, escaped, field, options }) {
   const selection = { id: '', date: bangkokToday() }
   const checked = new Set()
   let writing = false
 
   const activePerson = () => getWorkspace().people.find(person => person.id === selection.id)
-  const records = () => getWorkspace().dailyReports
   const selectedTarget = () => getTarget(selection.id, selection.date.slice(0, 7), reportPeriod(selection.date))
+
+  function reportFields() {
+    return {
+      ...selection, label: personReportLabel(activePerson()),
+      target: selectedTarget(), targetPeriod: reportPeriod(selection.date),
+    }
+  }
 
   function draftRecord() {
     const form = panel.querySelector('form')
@@ -27,16 +33,13 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     for (const brand of brands) {
       if (values[brand.monthAmount] == null) delete values[brand.priorAmount]
     }
-    return {
-      ...selection, label: personReportLabel(activePerson()), values, ...totals,
-      target: selectedTarget(), targetPeriod: reportPeriod(selection.date),
-    }
+    return { ...reportFields(), values, ...totals }
   }
 
-  function refreshPreview() {
+  function refreshFormBalances() {
     const record = draftRecord()
     if (!record) return
-    const balances = reportDayBalances(records(), record)
+    const balances = reportDayBalances(getReports(), record)
     const format = value => value == null ? '—' : money.format(value) + ' บาท'
     for (const brand of brands) {
       const { daily, unitsTotal } = balances[brand.key]
@@ -47,7 +50,14 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     }
     panel.querySelector('#vivo-pace-today').textContent = format(dailyBenchmark(record.target))
     panel.querySelector('.report-period-note').hidden = record.targetPeriod !== 'H2' || balances.progress.done != null
-    panel.querySelector('.report-preview').textContent = reportText(records(), record)
+  }
+
+  function refreshSummary() {
+    const summary = panel.querySelector('.report-preview')
+    if (!summary) return
+    const reports = getReports()
+    const saved = reports[dayKey(selection.id, selection.date)]
+    summary.textContent = reportText(reports, { ...saved, ...reportFields(), values: saved?.values ?? {} })
   }
 
   function show(formValues) {
@@ -71,11 +81,12 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       return
     }
     const key = dayKey(selection.id, selection.date)
-    const existing = records()[key]
+    const reports = getReports()
+    const existing = reports[key]
     const target = selectedTarget()
     const period = reportPeriod(selection.date)
-    const openings = reportDayBalances(records(), { ...selection, values: {} })
-    const savedBalances = existing ? reportDayBalances(records(), existing) : null
+    const openings = reportDayBalances(reports, { ...selection, values: {} })
+    const savedBalances = existing ? reportDayBalances(reports, existing) : null
     const { seriesMonthTotals, modelMonthTotals } = savedBalances ?? openings
     const input = (name, step, value, inputId = '', monthlyTotal = '') => {
       return '<input type="number" min="0" max="999999999" name="' + name + '" step="' + step +
@@ -133,12 +144,13 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
         '<div class="report-output"><div class="report-output-head"><h2>ข้อความสรุป</h2>' +
         '<button class="secondary" type="button" data-copy-report>คัดลอก</button></div>' +
         '<pre class="report-preview" tabindex="0"></pre></div></div>'
-    refreshPreview()
+    refreshFormBalances()
+    refreshSummary()
   }
 
   function latestReportEntries() {
     const latestByPerson = new Map()
-    for (const [key, entry] of Object.entries(records())) {
+    for (const [key, entry] of Object.entries(getReports())) {
       const latest = latestByPerson.get(entry.id)?.[1]
       const saveOrder = (entry.savedRevision ?? 0) - (latest?.savedRevision ?? 0)
       if (!latest || saveOrder > 0 || (saveOrder === 0 && entry.date > latest.date)) {
@@ -151,7 +163,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
   function savedReportText(entry) {
     const oldH2 = reportPeriod(entry.date) === 'H2' && entry.targetPeriod !== 'H2'
     const target = oldH2 ? getTarget(entry.id, entry.date.slice(0, 7), 'H2') : entry.target
-    return reportText(records(), { ...entry, target })
+    return reportText(getReports(), { ...entry, target })
   }
 
   function renderHistory(message = '') {
@@ -245,7 +257,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     panel.querySelector('#report-person')?.focus()
   })
   panel.addEventListener('input', ({ target }) => {
-    if (target.form) refreshPreview()
+    if (target.form) refreshFormBalances()
     else updateReportDate(target)
   })
   panel.addEventListener('click', event => {
@@ -254,7 +266,7 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
       const input = stepper.closest('.quantity-stepper').querySelector('input')
       const current = Math.trunc(input.valueAsNumber) || 0
       input.value = Math.min(Number(input.max), Math.max(0, current + Number(stepper.dataset.quantityStep)))
-      refreshPreview()
+      refreshFormBalances()
       return
     }
     if (!writing && event.target.closest('[data-history]')) {
@@ -279,8 +291,8 @@ export function createReportPanel({ panel, history, getWorkspace, getTarget, com
     submit.disabled = true
     try {
       await commit(record)
+      refreshSummary()
       notify('บันทึกรายงานแล้ว')
-      refreshPreview()
     } catch (error) {
       notify(error.message)
     } finally {
