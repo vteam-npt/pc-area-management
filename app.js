@@ -3,7 +3,7 @@ import {
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261203-13'
 import { createReportPanel } from './report-panel.js?v=20261203-13'
-import { createPerformanceDashboard } from './performance-dashboard.js?v=20261203-13'
+import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-14'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('#person')

@@ -1,10 +1,11 @@
-import { saleKey } from './model.js'
+import { areas, saleKey } from './model.js'
 import {
-  bangkokToday, dailyBenchmark, periodPaceDifference, periodProgress, personReportLabel,
+  bangkokToday, brands, dailyBenchmark, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
 } from './report-data.js?v=20261203-13'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const formatMoney = value => value == null ? '—' : money.format(value)
 
 function rowsForMonth(data, date) {
   const byPerson = new Map()
@@ -42,41 +43,63 @@ function chart(rows, date) {
   const dates = ticks.map(day =>
     '<text x="' + x(day) + '" y="228" text-anchor="middle">' + day + '</text>',
   ).join('')
-  const series = ['vivo', 'oppo'].map(brand => {
-    const points = rows.filter(row => row[brand].daily != null)
-      .map(row => [x(dayOf(row)), y(row[brand].daily)])
-    return '<g class="chart-series ' + brand + '"><polyline points="' +
-      points.map(point => point.join(',')).join(' ') + '"></polyline>' +
-      points.map(([cx, cy]) => '<circle cx="' + cx + '" cy="' + cy + '" r="3.5"></circle>').join('') + '</g>'
+  const series = brands.map(({ key }) => {
+    const points = rows.filter(row => row[key].daily != null).map(row => ({
+      day: dayOf(row), x: x(dayOf(row)), y: y(row[key].daily),
+    }))
+    const path = points.map((point, index) =>
+      (points[index - 1]?.day === point.day - 1 ? 'L' : 'M') + point.x + ' ' + point.y,
+    ).join(' ')
+    return '<g class="chart-series ' + key + '"><path d="' + path + '"></path>' +
+      points.map(point => '<circle cx="' + point.x + '" cy="' + point.y + '" r="3.5"></circle>').join('') + '</g>'
   }).join('')
   return '<div class="chart-scroll"><svg class="sales-chart" viewBox="0 0 682 244" role="img" ' +
     'aria-label="กราฟยอดขายรายวัน vivo และ OPPO หน่วยบาท"><g class="chart-axes">' +
     axes + dates + '</g>' + series + '</svg></div>'
 }
 
+function paceAdvice(target, done, date, period) {
+  const [year, month, day] = date.split('-').map(Number)
+  const end = period === 'H1' ? 15 : new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const remaining = target - done
+  if (remaining <= 0) return 'ยอดถึงเป้ารอบแล้ว ให้ติดตามยอดรายวันเทียบกับ Avg/D'
+  if (day === end) return 'ทบทวนวันที่ยอดขาดมากที่สุดกับ PC แล้วนัดติดตามต้นรอบถัดไป'
+  return 'ตั้งยอดติดตามอย่างน้อย ' + money.format(Math.ceil(remaining / (end - day))) +
+    ' บาท/วัน ใน ' + (end - day) + ' วันที่เหลือของ ' + period
+}
+
 function summarizePerson(person, records, date, target, firstHalfTarget) {
   const rows = salesBalances(records)
   const today = rows.find(row => row.date === date)
   const { period, done, recorded } = periodProgress(rows, date)
-  const vivo = rows.at(-1)?.vivo.total ?? 0
-  const oppo = rows.at(-1)?.oppo.total ?? 0
+  const oppo = rows.at(-1)?.oppo.total ?? null
+  const vivo = rows.at(-1)?.vivo.total ?? (oppo == null ? null : 0)
   const checkpoints = []
   const average = dailyBenchmark(target)
   const paceDifference = periodPaceDifference(average, date, recorded ? done : null)
   if (paceDifference != null && paceDifference < 0) {
-    checkpoints.push('ยอดสะสมต่ำกว่าเป้าตามวัน ' + money.format(-paceDifference) + ' บาท')
+    checkpoints.push({
+      reason: 'ยอดสะสมต่ำกว่าเป้าตามวัน ' + money.format(-paceDifference) + ' บาท',
+      advice: paceAdvice(target, done, date, period),
+    })
   }
-  if (today?.vivo.daily != null) {
-    if (average != null && today.vivo.daily < average) {
-      checkpoints.push('ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(average - today.vivo.daily) + ' บาท')
-    }
+  if (today?.vivo.daily != null && average != null && today.vivo.daily < average) {
+    checkpoints.push({
+      reason: 'ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(average - today.vivo.daily) + ' บาท',
+      advice: 'เช็กยอดระหว่างวันเทียบกับ ' + money.format(average) + ' บาท และติดตามลูกค้าที่ทดลองเครื่องแล้ว',
+    })
   }
-  if (oppo > vivo && rows.some(row => row.oppo.hasAmount)) {
-    checkpoints.push('ยอดสะสมเดือนนี้ตามหลัง OPPO ' + money.format(oppo - vivo) + ' บาท')
+  if (oppo != null && oppo > vivo) {
+    checkpoints.push({
+      reason: 'ยอดสะสมเดือนนี้ตามหลัง OPPO ' + money.format(oppo - vivo) + ' บาท',
+      advice: 'เช็กโปรและสต็อกรุ่นราคาใกล้กัน แล้วให้ลูกค้าลองเทียบจุดเด่น vivo ที่หน้าร้าน',
+    })
   }
   const firstHalf = period === 'H2' && firstHalfTarget != null ? periodProgress(rows, date.slice(0, 7) + '-15') : null
   return {
-    person, rows, done, target, period, checkpoints,
+    person, rows, target, period, checkpoints, average,
+    done: recorded ? done : null,
+    daily: { vivo: today?.vivo.daily ?? null, oppo: today?.oppo.daily ?? null },
     firstHalf: firstHalf?.recorded ? {
       done: firstHalf.done, target: firstHalfTarget, shortfall: Math.max(0, firstHalfTarget - firstHalf.done),
     } : null,
@@ -86,8 +109,16 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
 
 const needsFollowUp = item => item.checkpoints.length > 0 || item.firstHalf?.shortfall > 0
 
+function dailyTotals(employees) {
+  return brands.map(({ key, label }) => {
+    const values = employees.map(item => item.daily[key]).filter(amount => amount != null)
+    const cents = values.reduce((sum, value) => sum + Math.round(value * 100), 0)
+    return { label, amount: values.length ? cents / 100 : null, covered: values.length }
+  })
+}
+
 export function createPerformanceDashboard({ panel, badges, getWorkspace, field, options, escaped }) {
-  const selected = { id: '', date: '', firstHalf: false }
+  const selected = { id: '', date: '', firstHalf: false, view: 'person' }
 
   function snapshot(date) {
     const data = getWorkspace()
@@ -104,8 +135,9 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     return '<ul class="follow-list">' + items.map(item => '<li><button type="button" aria-controls="dashboard-sales" data-follow="' +
       escaped(item.person.id) + '"' + (firstHalf ? ' data-first-half' : '') +
       (item.person.id === activeId && firstHalf === selected.firstHalf ? ' aria-current="true"' : '') + '><strong>' +
-      escaped(personReportLabel(item.person)) + '</strong>' + notes(item).map(note =>
-        '<span>' + escaped(note) + '</span>',
+      escaped(personReportLabel(item.person)) + '</strong>' + notes(item).map(({ reason, advice }) =>
+        '<span class="follow-issue"><span class="follow-reason">' + escaped(reason) + '</span>' +
+        '<span class="follow-advice"><b>แนวทางแก้ไข</b> ' + escaped(advice) + '</span></span>',
       ).join('') + '</button></li>').join('') + '</ul>'
   }
 
@@ -118,43 +150,42 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     }
   }
 
-  function show() {
-    const date = selected.date || latestSavedDate(getWorkspace())
-    const employees = snapshot(date)
-    const person = employees.find(item => item.person.id === selected.id) ?? employees.reduce((latest, item) =>
+  function activeEmployee(employees) {
+    return employees.find(item => item.person.id === selected.id) ?? employees.reduce((latest, item) =>
       (item.rows.at(-1)?.date ?? '') > (latest?.rows.at(-1)?.date ?? '') ? item : latest, null,
     ) ?? employees[0]
+  }
+
+  function personView(employees, person, date) {
     const activeId = person?.person.id ?? ''
     const firstHalf = selected.firstHalf ? person?.firstHalf : null
     selected.firstHalf = Boolean(firstHalf)
     const chartDate = firstHalf ? date.slice(0, 7) + '-15' : date
     const chartRows = person?.rows.filter(row => row.date <= chartDate) ?? []
+    const hasDaily = chartRows.some(row => brands.some(({ key }) => row[key].daily != null))
+    const needsOpening = chartRows.some(row => brands.some(({ key }) => row[key].hasAmount && row[key].daily == null))
     const figures = firstHalf ? [['ยอด H1', firstHalf.done], ['เป้า H1', firstHalf.target]] :
       person ? [['vivo เดือนนี้', person.vivo], ['OPPO เดือนนี้', person.oppo],
         ['ยอด ' + person.period, person.done], ['เป้า ' + person.period, person.target]] : []
     const follow = employees.filter(item => item.checkpoints.length)
     const followH1 = employees.filter(item => item.firstHalf?.shortfall > 0)
     const followCount = employees.filter(needsFollowUp).length
-    panel.innerHTML = '<div class="report-toolbar">' +
-      (person ? field('พนักงาน', '<select id="dashboard-person">' + options(
-        employees.map(item => [item.person.id, personReportLabel(item.person)]), activeId,
-      ) + '</select>') : '') +
-      field('ข้อมูลถึงวันที่', '<input type="date" id="dashboard-date" required value="' + escaped(date) + '">') +
-      '<button type="button" class="secondary" data-dashboard-latest>วันที่ล่าสุด</button></div>' +
-      '<div class="dashboard-layout"><section id="dashboard-sales" class="dashboard-card" aria-labelledby="dashboard-sales-title">' +
+    return '<div class="dashboard-layout"><section id="dashboard-sales" class="dashboard-card" aria-labelledby="dashboard-sales-title">' +
       '<div class="dashboard-card-heading"><div><h2 id="dashboard-sales-title" tabindex="-1">' +
       (firstHalf ? 'ยอดขาย H1' : 'ยอดขายรายวัน') + '</h2>' +
       (person ? '<p>' + escaped(personReportLabel(person.person)) + ' · ถึง ' + shortReportDate(chartDate) + '</p>' : '') +
       '</div>' + (firstHalf ? '<button class="secondary" type="button" data-dashboard-month>ดูยอดเดือนนี้</button>' : '') + '</div>' +
-      (firstHalf || chartRows.length ? '<dl class="dashboard-kpis">' + figures.filter(([, value]) => value != null).map(([label, value]) =>
-        '<div><dt>' + label + '</dt><dd>' + money.format(value) + '</dd></div>',
+      (firstHalf || chartRows.length || person?.target != null ? '<dl class="dashboard-kpis">' + figures.map(([label, value]) =>
+        '<div><dt>' + label + '</dt><dd>' + formatMoney(value) + '</dd></div>',
       ).join('') + '</dl>' : '') +
-      (chartRows.length ? '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' + chart(chartRows, chartDate) +
+      (hasDaily ? '<div class="chart-legend"><span>vivo</span><span>OPPO</span></div>' + chart(chartRows, chartDate) : '') +
+      (needsOpening ? '<p class="dashboard-note">เติมยอดสะสมถึงเมื่อวานใน Excel ของวันที่ที่ยอดรายวันขึ้น —</p>' : '') +
+      (chartRows.length ? (!hasDaily && !needsOpening ? '<p class="empty">ยังไม่มีตัวเลขยอดขายรายวัน</p>' : '') +
         '<details class="dashboard-values"><summary>ดูตัวเลขรายวัน</summary><table><thead>' +
         '<tr><th scope="col">วันที่</th><th scope="col">vivo (บาท)</th><th scope="col">OPPO (บาท)</th></tr>' +
         '</thead><tbody>' + chartRows.map(row => '<tr><td>' + shortReportDate(row.date) + '</td>' +
-          ['vivo','oppo'].map(brand =>
-            '<td>' + (row[brand].daily != null ? money.format(row[brand].daily) : '—') + '</td>',
+          brands.map(({ key }) =>
+            '<td>' + formatMoney(row[key].daily) + '</td>',
           ).join('') + '</tr>',
         ).join('') + '</tbody></table></details>' : '<p class="empty">' +
         (firstHalf ? 'ยังไม่มีรายงานรายวันใน H1' : 'ยังไม่มีรายงานถึงวันที่เลือก') + '</p>') +
@@ -162,7 +193,59 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       followCount + '</span></div>' + (follow.length ? followList(follow, item => item.checkpoints, activeId) : '') +
       (followCount ? '' : '<p class="empty">ยังไม่มีรายการที่ต้องติดตาม</p>') +
       (followH1.length ? '<div class="follow-history"><h3>ติดตามจาก H1</h3>' + followList(followH1, item =>
-        ['ยอด H1 ต่ำกว่าเป้า ' + money.format(item.firstHalf.shortfall) + ' บาท'], activeId, true) + '</div>' : '') + '</section></div>'
+        [{
+          reason: 'ยอด H1 ต่ำกว่าเป้า ' + money.format(item.firstHalf.shortfall) + ' บาท',
+          advice: 'ลงพื้นที่คุยกับ PC เรื่องรุ่นที่ลูกค้าสนใจ สต็อก และโปร แล้ว' +
+            (item.average != null ? 'เช็กยอด H2 ที่ ' + money.format(item.average) + ' บาท/วัน' : 'ตั้งเป้าและนัดเช็กยอด H2'),
+        }], activeId, true) + '</div>' : '') + '</section></div>'
+  }
+
+  function areaView(employees, date) {
+    const employeesByArea = new Map(areas.map(area => [area.id, []]))
+    const unassigned = []
+    for (const item of employees) {
+      const members = employeesByArea.get(item.person.areaId) ?? unassigned
+      members.push(item)
+    }
+    const groups = areas.map(area => [area.name, employeesByArea.get(area.id)])
+    if (unassigned.length) groups.push(['ยังไม่จัดพื้นที่', unassigned])
+    return '<section class="dashboard-card" aria-labelledby="dashboard-area-title"><div class="dashboard-card-heading">' +
+      '<div><h2 id="dashboard-area-title">ยอดขายรวมรายเขต</h2><p>' + shortReportDate(date) + '</p></div></div>' +
+      '<dl class="dashboard-kpis area-kpis">' + dailyTotals(employees).map(({ label, amount, covered }) =>
+        '<div><dt>' + label + ' รวม (บาท)</dt><dd>' + formatMoney(amount) + '</dd><small>มีข้อมูล ' +
+        covered + '/' + employees.length + ' คน</small></div>',
+      ).join('') + '</dl><div class="area-report-list">' + groups.map(([name, members]) =>
+        '<details class="area-report"><summary><strong>' + escaped(name) + '</strong><span>' +
+        dailyTotals(members).map(({ label, amount }) => label + ' ' + formatMoney(amount)).join(' · ') + '</span></summary>' +
+        (members.length ? '<table><thead><tr><th scope="col">PC</th>' + brands.map(({ label }) =>
+          '<th scope="col">' + label + ' (บาท)</th>',
+        ).join('') + '</tr></thead><tbody>' + members.map(item =>
+          '<tr><th scope="row"><button type="button" data-area-employee="' + escaped(item.person.id) + '">' +
+          escaped(personReportLabel(item.person)) + '</button></th>' + brands.map(({ key }) =>
+            '<td>' + formatMoney(item.daily[key]) + '</td>',
+          ).join('') + '</tr>',
+        ).join('') + '</tbody></table>' : '<p class="empty">ยังไม่มี PC ในเขตนี้</p>') + '</details>',
+      ).join('') + '</div>' +
+      (employees.some(item => brands.some(({ key }) => item.daily[key] == null)) ?
+        '<p class="dashboard-note">— หมายถึงยังไม่มียอดรายวันที่คำนวณได้</p>' : '') + '</section>'
+  }
+
+  function show() {
+    const areaMode = selected.view === 'areas'
+    const date = selected.date || (areaMode ? bangkokToday() : latestSavedDate(getWorkspace()))
+    const employees = snapshot(date)
+    const person = areaMode ? null : activeEmployee(employees)
+    panel.innerHTML = '<nav class="dashboard-views" aria-label="มุมมองแดชบอร์ด">' +
+      '<button class="secondary" type="button" data-dashboard-view="person" aria-pressed="' + !areaMode + '">รายบุคคล</button>' +
+      '<button class="secondary" type="button" data-dashboard-view="areas" aria-pressed="' + areaMode + '">ยอดขายรายเขต</button></nav>' +
+      '<div class="report-toolbar">' +
+      (person ? field('พนักงาน', '<select id="dashboard-person">' + options(
+        employees.map(item => [item.person.id, personReportLabel(item.person)]), person.person.id,
+      ) + '</select>') : '') +
+      field('ข้อมูลถึงวันที่', '<input type="date" id="dashboard-date" required value="' + escaped(date) + '">') +
+      (areaMode ? '<button type="button" class="secondary" data-dashboard-today>วันนี้</button>' : '') +
+      '<button type="button" class="secondary" data-dashboard-latest>วันที่ล่าสุด</button></div>' +
+      (areaMode ? areaView(employees, date) : personView(employees, person, date))
   }
 
   panel.addEventListener('change', event => {
@@ -175,16 +258,32 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     panel.querySelector('#' + id)?.focus()
   })
   panel.addEventListener('click', event => {
-    if (event.target.closest('[data-dashboard-latest]')) {
-      selected.date = ''
+    const view = event.target.closest('[data-dashboard-view]')?.dataset.dashboardView
+    if (view && view !== selected.view) {
+      selected.view = view
       selected.firstHalf = false
       show()
-      panel.querySelector('[data-dashboard-latest]').focus()
+      panel.querySelector('[data-dashboard-view="' + view + '"]').focus()
       return
+    }
+    const today = event.target.closest('[data-dashboard-today]')
+    const latest = event.target.closest('[data-dashboard-latest]')
+    if (today || latest) {
+      selected.date = today ? bangkokToday() : latestSavedDate(getWorkspace())
+      selected.firstHalf = false
+      show()
+      panel.querySelector(today ? '[data-dashboard-today]' : '[data-dashboard-latest]').focus()
+      return
+    }
+    const employee = event.target.closest('[data-area-employee]')
+    if (employee) {
+      selected.id = employee.dataset.areaEmployee
+      selected.date = panel.querySelector('#dashboard-date').value
+      selected.view = 'person'
     }
     const button = event.target.closest('[data-follow]')
     if (button) selected.id = button.dataset.follow
-    else if (!event.target.closest('[data-dashboard-month]')) return
+    else if (!employee && !event.target.closest('[data-dashboard-month]')) return
     selected.firstHalf = button?.hasAttribute('data-first-half') ?? false
     show()
     panel.querySelector('#dashboard-sales-title').focus()

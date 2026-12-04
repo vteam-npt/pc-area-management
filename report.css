@@ -63,9 +63,12 @@
 .copy-fallback { width: 100%; min-height: 110px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--inset); color: var(--ink) }
 .copy-feedback:not(:empty) { color: var(--muted); font-size: 13px }
 
+.dashboard-views { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px }
+.dashboard-views button[aria-pressed=true] { background: var(--active); color: var(--blue); border-color: var(--active-border) }
 .dashboard-card-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; justify-content: space-between }
 .dashboard-card-heading h2 { scroll-margin-top: calc(var(--bar-height) + 16px) }
 .dashboard-card-heading p { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+.dashboard-note { margin: 9px 0; color: var(--muted); font-size: 13px }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(105px,100%),1fr)); gap: 7px; margin: 12px 0 15px }
 .dashboard-kpis > div { min-width: 0; border: 1px solid var(--line); padding: 9px; border-radius: 8px }
 .dashboard-kpis dt { color: var(--muted); font-size: 12px }
@@ -79,7 +82,7 @@
 .chart-axes text { fill: var(--muted); font: 11px system-ui,sans-serif }
 .chart-series { fill: #9aa9ff; stroke: #9aa9ff }
 .chart-series.oppo { fill: #51d4b3; stroke: #51d4b3 }
-.chart-series polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round }
+.chart-series path { fill: none; stroke-width: 2.5; stroke-linejoin: round }
 .dashboard-values { border-top: 1px solid var(--line) }
 .dashboard-values table { width: 100%; text-align: start; border-collapse: collapse; font-size: 13px }
 .dashboard-values th,.dashboard-values td { padding: 5px; border-bottom: 1px solid var(--line); text-align: start }
@@ -88,7 +91,19 @@
 .follow-history h3 { font-size: 15px }
 .follow-list button { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 9px; text-align: start; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); overflow-wrap: anywhere }
 .follow-list button[aria-current],.follow-list button:hover { border-color: var(--active-border); background: var(--active) }
-.follow-list span { font-size: 13px; color: #ffc2cb }
+.follow-issue { display: grid; gap: 3px; font-size: 13px }
+.follow-issue + .follow-issue { padding-top: 5px; border-top: 1px solid var(--line) }
+.follow-reason { color: #ffc2cb }
+.follow-advice { color: var(--muted) }
+.area-kpis small { color: var(--muted); font-size: 12px }
+.area-report-list { display: grid; gap: 8px }
+.area-report { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset) }
+.area-report summary { cursor: pointer; min-height: 42px }
+.area-report summary span { display: block; margin: 4px 0 0 16px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
+.area-report table { width: 100%; border-collapse: collapse; font-size: 13px }
+.area-report th,.area-report td { padding: 6px 4px; border-top: 1px solid var(--line); text-align: start }
+.area-report th:not(:first-child),.area-report td { text-align: end; font-variant-numeric: tabular-nums }
+.area-report table button { background: transparent; padding: 4px 0; min-height: 36px; border: 0; color: var(--blue); text-align: start; overflow-wrap: anywhere }
 @media (max-width: 740px) {
   .report-layout,.dashboard-layout { grid-template-columns: minmax(0,1fr) }
   .report-output { position: static }
