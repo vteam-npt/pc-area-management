@@ -152,8 +152,10 @@ export function periodPaceDifference(average, date, done) {
   return average == null || done == null ? null : baht(done - average * elapsedPeriodDays(date))
 }
 
-export function dayTargetDifference(average, amount) {
-  return average == null || amount == null ? null : baht(amount - average)
+export function dayTargetDifference(average, row) {
+  if (average == null || !row) return null
+  const amount = row.vivo.daily ?? (count(row, 'vivoUnits') === 0 ? 0 : null)
+  return amount == null ? null : baht(amount - average)
 }
 
 export function reportText(records, input) {
@@ -162,7 +164,9 @@ export function reportText(records, input) {
   const { done, recorded } = periodProgress(month, input.date)
   const average = dailyBenchmark(input.target)
   const paceDifference = periodPaceDifference(average, input.date, recorded ? done : null)
-  const dailyDifference = paceDifference > 0 ? dayTargetDifference(average, month.at(-1).vivo.daily) : paceDifference
+  const dayDifference = dayTargetDifference(average, month.at(-1))
+  const dailyDifference = paceDifference > 0 ? dayDifference :
+    paceDifference == null || dayDifference == null ? paceDifference : Math.min(paceDifference, dayDifference)
   const targetDifference = input.target == null || done == null ? null : baht(done - input.target)
 
   const outputs = [

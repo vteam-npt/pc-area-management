@@ -2,7 +2,7 @@ import { areas, saleKey } from './model.js'
 import {
   bangkokToday, brands, dailyBenchmark, dayTargetDifference, periodPaceDifference, periodProgress, personReportLabel,
   reportPeriod, salesBalances, shortReportDate,
-} from './report-data.js?v=20261204-15'
+} from './report-data.js?v=20261204-16'
 
 const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const formatMoney = value => value == null ? '—' : money.format(value)
@@ -83,7 +83,7 @@ function summarizePerson(person, records, date, target, firstHalfTarget) {
       advice: paceAdvice(target, done, date, period),
     })
   }
-  const dayDifference = dayTargetDifference(average, today?.vivo.daily)
+  const dayDifference = dayTargetDifference(average, today)
   if (dayDifference != null && dayDifference < 0) {
     checkpoints.push({
       reason: 'ยอดวันนี้ต่ำกว่า Avg/D ' + money.format(-dayDifference) + ' บาท',
