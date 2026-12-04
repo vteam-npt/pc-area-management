@@ -290,7 +290,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
     else return
     selected.firstHalf = false
     show(true)
-    panel.querySelector('#' + id)?.focus()
+    panel.querySelector('#' + id)?.focus({ preventScroll: true })
   })
   panel.addEventListener('click', event => {
     const view = event.target.closest('[data-dashboard-view]')?.dataset.dashboardView
@@ -298,7 +298,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       selected.view = view
       selected.firstHalf = false
       show(true)
-      panel.querySelector('[data-dashboard-view="' + view + '"]').focus()
+      panel.querySelector('[data-dashboard-view="' + view + '"]').focus({ preventScroll: true })
       return
     }
     const today = event.target.closest('[data-dashboard-today]')
@@ -307,7 +307,7 @@ export function createPerformanceDashboard({ panel, badges, getWorkspace, field,
       selected.date = today ? bangkokToday() : latestSavedDate(getWorkspace())
       selected.firstHalf = false
       show(true)
-      panel.querySelector(today ? '[data-dashboard-today]' : '[data-dashboard-latest]').focus()
+      panel.querySelector(today ? '[data-dashboard-today]' : '[data-dashboard-latest]').focus({ preventScroll: true })
       return
     }
     const employee = event.target.closest('[data-area-employee]')

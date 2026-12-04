@@ -265,7 +265,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
         history.querySelector('.close').focus()
       } else {
         notify(message)
-        panel.querySelector('#report-date').focus()
+        panel.querySelector('#report-date').focus({ preventScroll: true })
       }
     } catch (error) {
       if (fromHistory) history.querySelector('.copy-feedback').textContent = error.message
@@ -316,7 +316,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     }
     selection.id = target.value
     show(undefined, true)
-    panel.querySelector('#report-person')?.focus()
+    panel.querySelector('#report-person')?.focus({ preventScroll: true })
   })
   panel.addEventListener('input', ({ target }) => {
     if (target.id === 'report-summary-date' && target.validity.valid) {
@@ -399,7 +399,7 @@ export function createReportPanel({ panel, history, getWorkspace, getReports, ge
     animateReportFeedback(checkbox, [{ transform: 'scale(.88)' }, { transform: 'none' }])
   })
   history.addEventListener('cancel', event => { if (writing) event.preventDefault() })
-  history.addEventListener('close', () => panel.querySelector('[data-history]').focus())
+  history.addEventListener('close', () => panel.querySelector('[data-history]')?.focus({ preventScroll: true }))
   history.addEventListener('click', event => {
     if (writing) return
     if (event.target === history || event.target.closest('.close')) {

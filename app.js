@@ -2,8 +2,8 @@ import {
   areas, getSales, load, metrics, periodLabels, saleFields, saleKey, save, skillLabels,
 } from './model.js'
 import { bangkokToday, dayKey, reportSales } from './report-data.js?v=20261204-23'
-import { createReportPanel } from './report-panel.js?v=20261204-23'
-import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-23'
+import { createReportPanel } from './report-panel.js?v=20261204-24'
+import { createPerformanceDashboard } from './performance-dashboard.js?v=20261204-24'
 
 const $ = selector => document.querySelector(selector)
 const dialog = $('#person')
@@ -32,6 +32,7 @@ const escaped = value => String(value ?? '').replace(/[&<>"']/g, char =>
 const money = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 })
 const shortDate = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium' })
 const photos = new Map()
+const viewScroll = new Map()
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const pressable = 'button, a[href], summary, select, input:not([type=hidden]), .map-pin'
 
@@ -270,8 +271,9 @@ function updateNavigation() {
   })
 }
 
-function setView(next) {
-  if (!draft || next === view) return
+function setView(next, previousScroll) {
+  if (!draft || next === view) return false
+  viewScroll.set(view, previousScroll)
   view = next
   const showMap = view === 'map'
   const showSales = view === 'sales'
@@ -292,7 +294,9 @@ function setView(next) {
   if (showSales) renderSales()
   if (showReports) reports.show()
   if (showDashboard) dashboard.show()
+  window.scrollTo(0, viewScroll.get(view) ?? 0)
   revealContent([sales, mapView, roster, reportPanel, dashboardPanel].find(element => !element.hidden))
+  return true
 }
 
 const options = (entries, value) => entries.map(([key, label]) =>
@@ -527,8 +531,8 @@ dialog.addEventListener('click', event => {
   }
 })
 dialog.addEventListener('close', () => {
-  if (lastProfileButton?.isConnected) lastProfileButton.focus()
-  else if (!roster.hidden) register.focus()
+  if (lastProfileButton?.isConnected) lastProfileButton.focus({ preventScroll: true })
+  else if (!roster.hidden) register.focus({ preventScroll: true })
   profile = null
 })
 
@@ -588,7 +592,7 @@ sales.addEventListener('click', event => {
   const form = sales.querySelector('form')
   salesView.period = period
   renderSales(form ? new FormData(form) : undefined)
-  sales.querySelector('[data-period="' + period + '"]')?.focus()
+  sales.querySelector('[data-period="' + period + '"]')?.focus({ preventScroll: true })
   revealContent(sales.querySelector('.sales-body'))
 })
 sales.addEventListener('change', event => {
@@ -596,7 +600,7 @@ sales.addEventListener('change', event => {
   else if (event.target.id === 'sales-id') salesView.person = event.target.value
   else return
   renderSales()
-  sales.querySelector('#' + event.target.id)?.focus()
+  sales.querySelector('#' + event.target.id)?.focus({ preventScroll: true })
   revealContent(sales.querySelector('.sales-body'))
 })
 sales.addEventListener('input', ({ target }) => {
@@ -703,12 +707,14 @@ function setupNavigation() {
     const button = event.target.closest('button')
     if (!draft || !button) return
     const page = button.dataset.view
-    setView(page)
+    const previousScroll = window.scrollY
+    const fromDrawer = drawer.open
+    if (fromDrawer) closeMenu()
+    const changed = setView(page, previousScroll)
     if (page === 'map') selectArea('')
-    window.scrollTo(0, 0)
-    if (drawer.open) {
-      closeMenu()
-      $('h1').focus({ preventScroll: true })
+    if (fromDrawer) {
+      if (changed) $('h1').focus({ preventScroll: true })
+      else if (window.scrollY !== previousScroll) window.scrollTo(0, previousScroll)
     }
   })
 }
@@ -745,11 +751,11 @@ actionDialog.addEventListener('click', event => {
   if (!button) return
   const id = mapActionSource.dataset.person
   const action = button.dataset.personAction
+  const previousScroll = window.scrollY
   actionDialog.close()
   if (action === 'reports') {
     reports.selectPerson(id)
-    setView('reports')
-    window.scrollTo(0, 0)
+    setView('reports', previousScroll)
     $('h1').focus({ preventScroll: true })
   } else {
     openPerson(id, mapActionSource, action)
